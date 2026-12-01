@@ -3,6 +3,7 @@ package engine
 import (
 	"agentflow/internal/domain"
 	"agentflow/internal/observability"
+	"agentflow/internal/runtime"
 	"context"
 	"fmt"
 	"strings"
@@ -19,8 +20,82 @@ func (e *Engine) event(r *domain.Run, nodeID, t, msg string) {
 	r.Events = append(r.Events, domain.RunEvent{ID: fmt.Sprintf("evt-%d", time.Now().UnixNano()), RunID: r.ID, NodeID: nodeID, Type: t, Message: msg, Timestamp: time.Now().UTC()})
 }
 
+// trackToolCalls counts tool.call start events per run and node and reports
+// whether this node has now exceeded the per-node tool budget. Cloud sandbox
+// nodes stream their tool events to the control plane instead of through
+// runtime.ExecutorRunner, so the budget is enforced where every event lands.
+func (e *Engine) trackToolCalls(runID, nodeID string, observation domain.TelemetryEvent) (used, limit int, exceeded bool) {
+	limit = runtime.SOPNodeToolBudget()
+	if limit <= 0 || observation.Category != "tool" || observation.Name != "tool.call" || observation.Phase != "start" {
+		return 0, limit, false
+	}
+	key := runID + "\x00" + nodeID
+	e.mu.Lock()
+	if e.toolCalls == nil {
+		e.toolCalls = map[string]int{}
+	}
+	if e.toolBudgetHit == nil {
+		e.toolBudgetHit = map[string]bool{}
+	}
+	e.toolCalls[key]++
+	used = e.toolCalls[key]
+	if used > limit {
+		e.toolBudgetHit[runID] = true
+	}
+	e.mu.Unlock()
+	return used, limit, used > limit
+}
+
+// cancelRunNodes cancels every node execution currently registered for the
+// run. Tool events do not always carry the node id, so cancelling all of them
+// is the only attribution-free way to stop the offending node.
+func (e *Engine) cancelRunNodes(runID string) {
+	e.nodeExecMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(e.nodeExecs[runID]))
+	for _, execution := range e.nodeExecs[runID] {
+		if execution.cancel != nil {
+			cancels = append(cancels, execution.cancel)
+		}
+	}
+	e.nodeExecMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+// toolBudgetTripped reports whether any node of this run exceeded its budget,
+// so the node can fail after the fact when the cancel arrives too late.
+func (e *Engine) toolBudgetTripped(runID string) bool {
+	e.mu.Lock()
+	hit := e.toolBudgetHit[runID]
+	e.mu.Unlock()
+	return hit
+}
+
+// forgetToolCalls drops the counters for a finished run.
+func (e *Engine) forgetToolCalls(runID string) {
+	prefix := runID + "\x00"
+	e.mu.Lock()
+	for key := range e.toolCalls {
+		if strings.HasPrefix(key, prefix) {
+			delete(e.toolCalls, key)
+		}
+	}
+	delete(e.toolBudgetHit, runID)
+	e.mu.Unlock()
+}
+
 func (e *Engine) observe(runID, nodeID string, observation domain.TelemetryEvent) {
 	if status, ok, _ := e.repo.ReadRunStatus(context.Background(), runID); ok && domain.TerminalRunStatus(status) && observation.Name != "sandbox.closed" {
+		return
+	}
+	if used, limit, exceeded := e.trackToolCalls(runID, nodeID, observation); exceeded {
+		if used == limit+1 {
+			e.enqueueObservation(runID, nodeID, domain.TelemetryEvent{Category: "lifecycle", Name: "agent.completed", Phase: "finish", Level: "warn",
+				Message: fmt.Sprintf("executor exceeded the tool budget of %d tool calls (%d); stopping the run", limit, used)})
+		}
+		e.cancelRunNodes(runID)
+		e.stopRunScheduler(runID)
 		return
 	}
 	e.enqueueObservation(runID, nodeID, observation)

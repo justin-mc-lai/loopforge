@@ -56,24 +56,6 @@ func SOPNodeToolBudget() int {
 	return defaultSOPNodeToolBudget
 }
 
-// toolBudget counts tool.call start events for one SOP node execution.
-type toolBudget struct {
-	limit int
-	used  atomic.Int64
-}
-
-// observe records one telemetry event and reports whether the node has now
-// exceeded its tool-call limit. A limit of 0 disables counting.
-func (b *toolBudget) observe(event domain.TelemetryEvent) bool {
-	if b.limit <= 0 {
-		return false
-	}
-	if event.Category != "tool" || event.Name != "tool.call" || event.Phase != "start" {
-		return false
-	}
-	return b.used.Add(1) > int64(b.limit)
-}
-
 type ExecutorRunner struct{}
 
 func NewExecutorRunner() *ExecutorRunner { return &ExecutorRunner{} }
@@ -169,7 +151,6 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	defer stopHookObservation()
 	var stoppedAfterDrain atomic.Bool
 	var stalledOut atomic.Bool
-	var toolBudgetExceeded atomic.Bool
 	var lastActivity atomic.Int64
 	lastActivity.Store(time.Now().UnixNano())
 	go func() {
@@ -179,7 +160,6 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 		}
 	}()
 	stallTimeout := SOPNodeStallTimeout()
-	budget := &toolBudget{limit: SOPNodeToolBudget()}
 	if stallTimeout > 0 {
 		go func() {
 			checkInterval := min(stallTimeout/4, 30*time.Second)
@@ -204,20 +184,10 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	}
 	handleEvent := func(event domain.TelemetryEvent) {
 		lastActivity.Store(time.Now().UnixNano())
-		if budget.observe(event) {
-			toolBudgetExceeded.Store(true)
-			cancel()
-		}
 		adapter.Handle(event)
 	}
 	raw, err := sb.Exec(execCtx, command, handleEvent)
 	adapter.finishCodeBuddyStream()
-	if toolBudgetExceeded.Load() && ctx.Err() == nil {
-		adapter.emit(domain.TelemetryEvent{Category: "lifecycle", Name: "agent.completed", Phase: "finish", Level: "warn",
-			Message: fmt.Sprintf("executor exceeded the tool budget of %d calls; stopping the node", budget.limit)})
-		return clipExecutorOutput(strings.TrimSpace(adapter.VisibleOutput())),
-			fmt.Errorf("executor exceeded the tool budget of %d tool calls", budget.limit)
-	}
 	if stalledOut.Load() && ctx.Err() == nil {
 		return clipExecutorOutput(strings.TrimSpace(adapter.VisibleOutput())), fmt.Errorf("executor produced no output for %s (stall timeout)", stallTimeout)
 	}

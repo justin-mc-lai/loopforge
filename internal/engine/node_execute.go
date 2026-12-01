@@ -126,6 +126,7 @@ func (e *Engine) execute(ctx context.Context, runID string) {
 		e.mu.Lock()
 		delete(e.running, runID)
 		e.mu.Unlock()
+		e.forgetToolCalls(runID)
 	}()
 	orphanRunningTicks := 0
 	for {
@@ -1144,7 +1145,13 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if bindErr != nil {
 				return "", bindErr
 			}
-			return e.runner.Run(ctx, sb, invocationID, ex, agent, boundAssets, prompt, options, sink)
+			out, runErr := e.runner.Run(ctx, sb, invocationID, ex, agent, boundAssets, prompt, options, sink)
+			if runErr == nil {
+				if e.toolBudgetTripped(runID) {
+					return out, fmt.Errorf("executor exceeded the tool budget of %d tool calls", runtime.SOPNodeToolBudget())
+				}
+			}
+			return out, runErr
 		}
 	}
 	if err != nil {
