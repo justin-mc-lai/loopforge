@@ -137,17 +137,18 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	}
 	command = WithCommandEnvironment(command, hookExecutionEnvironment(options.Repositories))
 	command.OwnProcessGroup = true
-	adapter := provider.Protocol(ex, sink)
+	execCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	budget := NewToolBudgetGuard(SOPNodeToolBudget(), cancel, sink)
+	adapter := provider.Protocol(ex, budget.Handle)
 	command, closeInput, err := adapter.openSOPInput(command)
 	if err != nil {
 		return "", err
 	}
 	defer closeInput()
-	execCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stopObservation := provider.StartObservation(execCtx, compiled, sink)
+	stopObservation := provider.StartObservation(execCtx, compiled, budget.Handle)
 	defer stopObservation()
-	stopHookObservation := startHookObservation(execCtx, compiled, sink)
+	stopHookObservation := startHookObservation(execCtx, compiled, budget.Handle)
 	defer stopHookObservation()
 	var stoppedAfterDrain atomic.Bool
 	var stalledOut atomic.Bool
@@ -188,6 +189,11 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	}
 	raw, err := sb.Exec(execCtx, command, handleEvent)
 	adapter.finishCodeBuddyStream()
+	stopObservation()
+	stopHookObservation()
+	if budget.Err() != nil {
+		return clipExecutorOutput(strings.TrimSpace(adapter.VisibleOutput())), budget.Err()
+	}
 	if stalledOut.Load() && ctx.Err() == nil {
 		return clipExecutorOutput(strings.TrimSpace(adapter.VisibleOutput())), fmt.Errorf("executor produced no output for %s (stall timeout)", stallTimeout)
 	}

@@ -49,7 +49,10 @@ type eventBatcher struct {
 // the execution machine while retaining the runner task lease and streaming
 // process events back to the control plane.
 func (d *Daemon) executeSandboxProcess(ctx context.Context, task domain.RunnerTask, sandbox flowruntime.Sandbox, command flowruntime.CommandSpec) execResult {
+	execCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	batcher := newEventBatcher(task, d.client)
+	budget := batcher.guardToolBudget(task, cancel)
 	command, closeInput, err := batcher.observer.OpenSOPInput(command)
 	if err != nil {
 		return execResult{status: domain.RunnerTaskFailed, errMsg: err.Error()}
@@ -58,8 +61,6 @@ func (d *Daemon) executeSandboxProcess(ctx context.Context, task domain.RunnerTa
 	if err := d.client.StartTask(ctx, task.ID); err != nil {
 		return execResult{status: domain.RunnerTaskFailed, errMsg: fmt.Sprintf("start: %v", err)}
 	}
-	execCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	drainDeadline := batcher.observer.SOPDrainDeadline(execCtx)
 	type outcome struct {
 		output string
@@ -72,7 +73,7 @@ func (d *Daemon) executeSandboxProcess(ctx context.Context, task domain.RunnerTa
 		} else if event.Name == "process.stderr" {
 			batcher.addLine("stderr", event.Message)
 		} else {
-			batcher.addObservation(event)
+			budget.Handle(event)
 			batcher.addLine("system", event.Message)
 		}
 	}
@@ -105,9 +106,16 @@ func (d *Daemon) executeSandboxProcess(ctx context.Context, task domain.RunnerTa
 			cancel()
 		case completed := <-done:
 			err := batcher.protocolProcessError(completed.err, stoppedAfterDrain)
+			if budget.Err() != nil {
+				err = budget.Err()
+			}
 			batcher.finalizeProtocol(err == nil)
 			batcher.flush(context.Background())
 			result := execResult{result: batcher.taskResult(completed.output)}
+			if budget.Err() != nil {
+				result.status, result.exitCode, result.errMsg = domain.RunnerTaskFailed, exitCode(budget.Err()), budget.Err().Error()
+				return result
+			}
 			if stalledOut {
 				result.status = domain.RunnerTaskFailed
 				result.errMsg = fmt.Sprintf("executor produced no output for %s (stall timeout)", stallTimeout)
@@ -177,6 +185,14 @@ func newEventBatcher(task domain.RunnerTask, client *Client) *eventBatcher {
 		b.observer = flowruntime.NewProtocolObserver(task.Invocation.Executor, b.addObservation)
 	}
 	return b
+}
+
+func (b *eventBatcher) guardToolBudget(task domain.RunnerTask, cancel func()) *flowruntime.ToolBudgetGuard {
+	budget := flowruntime.NewToolBudgetGuard(flowruntime.SOPNodeToolBudget(), cancel, b.addObservation)
+	if task.Invocation != nil {
+		b.observer = flowruntime.NewProtocolObserver(task.Invocation.Executor, budget.Handle)
+	}
+	return budget
 }
 
 func (b *eventBatcher) touchActivity() {
@@ -323,6 +339,8 @@ func (d *Daemon) executeProcess(ctx context.Context, task domain.RunnerTask, arg
 
 func (d *Daemon) executeHostCommand(ctx context.Context, task domain.RunnerTask, command flowruntime.CommandSpec, extraEnv ...map[string]string) execResult {
 	batcher := newEventBatcher(task, d.client)
+	budget := batcher.guardToolBudget(task, func() {})
+	budgetDone := budget.Done()
 	command, closeInput, err := batcher.observer.OpenSOPInput(command)
 	if err != nil {
 		return execResult{status: domain.RunnerTaskFailed, errMsg: err.Error()}
@@ -409,6 +427,9 @@ func (d *Daemon) executeHostCommand(ctx context.Context, task domain.RunnerTask,
 	ctxDone := ctx.Done()
 	for {
 		select {
+		case <-budgetDone:
+			budgetDone = nil
+			terminateProcessGroup(cmd, processDone)
 		case <-ctxDone:
 			ctxDone = nil
 			if !canceled {
@@ -423,8 +444,11 @@ func (d *Daemon) executeHostCommand(ctx context.Context, task domain.RunnerTask,
 			}
 		case <-processDone:
 			err := batcher.protocolProcessError(processErr, stoppedAfterDrain)
+			if budget.Err() != nil {
+				err = budget.Err()
+			}
 			canceled = canceled || (stoppedAfterDrain && ctx.Err() != nil)
-			if canceled {
+			if canceled && budget.Err() == nil {
 				err = nil
 			}
 			code := exitCode(err)
@@ -436,6 +460,10 @@ func (d *Daemon) executeHostCommand(ctx context.Context, task domain.RunnerTask,
 			batcher.finalizeProtocol(err == nil && !stalledOut)
 			batcher.flush(context.Background())
 			result := execResult{result: batcher.taskResult(batcher.result())}
+			if budget.Err() != nil {
+				result.status, result.exitCode, result.errMsg = domain.RunnerTaskFailed, code, budget.Err().Error()
+				return result
+			}
 			if stalledOut {
 				result.status = domain.RunnerTaskFailed
 				result.errMsg = fmt.Sprintf("executor produced no output for %s (stall timeout)", stallTimeout)

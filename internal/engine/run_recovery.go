@@ -313,7 +313,6 @@ func (e *Engine) clearRunning(runID string) {
 	e.mu.Lock()
 	delete(e.running, runID)
 	e.mu.Unlock()
-	e.forgetToolCalls(runID)
 }
 
 func (e *Engine) resume(runID string) {

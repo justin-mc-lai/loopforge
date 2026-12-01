@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -12,6 +13,23 @@ import (
 type budgetStreamSandbox struct {
 	capturingSandbox
 	emitted int
+}
+
+type budgetTerminalSandbox struct{ budgetStreamSandbox }
+
+func (s *budgetTerminalSandbox) Exec(ctx context.Context, command CommandSpec, sink EventSink) (string, error) {
+	_, _ = s.budgetStreamSandbox.Exec(ctx, command, sink)
+	sink(domain.TelemetryEvent{Name: "process.stdout", Message: `{"type":"result","subtype":"success","result":"claimed success","is_error":false}`})
+	return "claimed success", nil
+}
+
+func TestExecutorToolBudgetOverridesTerminalSuccess(t *testing.T) {
+	t.Setenv("AGENTFLOW_SOP_NODE_TOOL_BUDGET", "1")
+	sb := &budgetTerminalSandbox{budgetStreamSandbox: budgetStreamSandbox{capturingSandbox: capturingSandbox{workspace: t.TempDir(), driver: "runner"}}}
+	out, err := NewExecutorRunner().Run(context.Background(), sb, "budget-terminal", domain.ExecutorDefinition{Kind: "claude-code", Binary: "claude", Protocol: "stream-json"}, domain.AgentDefinition{ID: "agent"}, domain.AgentAssetBundle{}, "work", InvocationOptions{DisableBrowser: true}, nil)
+	if !errors.Is(err, ErrToolBudget) || out != "claimed success" || sb.emitted != 2 {
+		t.Fatalf("output=%q err=%v emitted=%d", out, err, sb.emitted)
+	}
 }
 
 func (s *budgetStreamSandbox) Exec(ctx context.Context, _ CommandSpec, sink EventSink) (string, error) {

@@ -126,7 +126,6 @@ func (e *Engine) execute(ctx context.Context, runID string) {
 		e.mu.Lock()
 		delete(e.running, runID)
 		e.mu.Unlock()
-		e.forgetToolCalls(runID)
 	}()
 	orphanRunningTicks := 0
 	for {
@@ -1145,13 +1144,7 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			if bindErr != nil {
 				return "", bindErr
 			}
-			out, runErr := e.runner.Run(ctx, sb, invocationID, ex, agent, boundAssets, prompt, options, sink)
-			if runErr == nil {
-				if e.toolBudgetTripped(runID) {
-					return out, fmt.Errorf("executor exceeded the tool budget of %d tool calls", runtime.SOPNodeToolBudget())
-				}
-			}
-			return out, runErr
+			return e.runner.Run(ctx, sb, invocationID, ex, agent, boundAssets, prompt, options, sink)
 		}
 	}
 	if err != nil {
@@ -1182,6 +1175,9 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			}
 		}
 		output, err = runOnce(loopFeedback)
+		if runtime.IsToolBudgetError(err) {
+			break
+		}
 		if e.dropLostCLISession(runID, node.ID, output, err) {
 			output, err = runOnce("")
 		}
@@ -1370,6 +1366,10 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	e.attachLoopRetro(runID, node.ID, retroWorkspace, lastIteration, err, failedAction)
 	if err != nil {
 		frozen := e.freezeAvailableArtifacts(runID, effectiveNode, sb.Workspace(), reported, output)
+		if runtime.IsToolBudgetError(err) {
+			failNode(err, false)
+			return
+		}
 		if ctx.Err() != nil || runtime.IsSandboxInterrupt(err) {
 			if ctx.Err() == nil {
 				e.requeueInterruptedNode(runID, node.ID, executionAttempt, executionGeneration)

@@ -19,4 +19,8 @@ func TestSOPNodeToolBudgetDefaultAndDisable(t *testing.T) {
 	if got := SOPNodeToolBudget(); got != defaultSOPNodeToolBudget {
 		t.Fatalf("invalid = %d, want %d", got, defaultSOPNodeToolBudget)
 	}
+	t.Setenv("AGENTFLOW_SOP_NODE_TOOL_BUDGET", "-1")
+	if got := SOPNodeToolBudget(); got != defaultSOPNodeToolBudget {
+		t.Fatalf("negative = %d", got)
+	}
 }
