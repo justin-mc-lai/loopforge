@@ -21,10 +21,16 @@ func IsToolBudgetError(err error) bool {
 type ToolBudgetGuard struct {
 	mu          sync.Mutex
 	limit, used int
+	seen        map[toolBudgetCall]struct{}
 	err         error
 	done        chan struct{}
 	cancel      func()
 	sink        EventSink
+}
+
+type toolBudgetCall struct {
+	sessionID string
+	callID    string
 }
 
 func NewToolBudgetGuard(limit int, cancel func(), sink EventSink) *ToolBudgetGuard {
@@ -35,7 +41,21 @@ func (g *ToolBudgetGuard) Handle(event domain.TelemetryEvent) {
 	tripped := false
 	g.mu.Lock()
 	if g.limit > 0 && event.Category == "tool" && event.Name == "tool.call" && event.Phase == "start" {
-		g.used++
+		callID := event.ToolCallID
+		if callID == "" && event.Tool != nil {
+			callID = event.Tool.CallID
+		}
+		call := toolBudgetCall{sessionID: event.SessionID, callID: callID}
+		_, duplicate := g.seen[call]
+		if callID == "" || !duplicate {
+			g.used++
+			if callID != "" {
+				if g.seen == nil {
+					g.seen = make(map[toolBudgetCall]struct{})
+				}
+				g.seen[call] = struct{}{}
+			}
+		}
 		if g.used > g.limit && g.err == nil {
 			g.err = fmt.Errorf("%w of %d tool calls", ErrToolBudget, g.limit)
 			tripped = true

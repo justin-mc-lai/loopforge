@@ -137,6 +137,7 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 	}
 	command = WithCommandEnvironment(command, hookExecutionEnvironment(options.Repositories))
 	command.OwnProcessGroup = true
+	command.superviseDescendants = true
 	execCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	budget := NewToolBudgetGuard(SOPNodeToolBudget(), cancel, sink)
@@ -318,6 +319,8 @@ func (r *ExecutorRunner) PrepareRemote(workspace string, inv RemoteInvocation) (
 	if err != nil {
 		return nil, err
 	}
+	command.OwnProcessGroup = true
+	command.superviseDescendants = true
 	if compiled.HookOutput != "" {
 		command.HookOutput = compiled.HookOutput
 	}
