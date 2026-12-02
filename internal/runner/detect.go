@@ -24,6 +24,9 @@ type providerSpec struct {
 	Kind   string
 	Binary string
 	Update string // non-interactive update subcommand for an unmanaged installation
+	// Pinned means the platform owns the version. A self-update would replace
+	// the verified build, so maintenance reports the pinned artifact instead.
+	Pinned bool
 	// VersionFlags precede --version. A CLI that rejects them is not the one
 	// the platform drives (other tools share the name) and is not reported.
 	VersionFlags []string
@@ -39,7 +42,7 @@ var defaultProviders = []providerSpec{
 	{Kind: "codebuddy", Binary: "codebuddy", Update: "update"},
 	// Agent CLIs run in a private HOME. Antigravity can reuse account login;
 	// the others receive the responsible user's key.
-	{Kind: "opencode", Binary: "opencode", Update: "upgrade"},
+	{Kind: "opencode", Binary: "opencode", Pinned: true},
 	{Kind: "cursor", Binary: "cursor-agent", Update: "update"},
 	{Kind: "agy", Binary: "agy", Update: "update"},
 	{Kind: "kimi", Binary: "kimi"},

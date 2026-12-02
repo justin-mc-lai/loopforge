@@ -77,6 +77,9 @@ func (d *Daemon) applyNativeCLIUpdate(ctx context.Context, rt domain.RunnerRunti
 		return cliUpdateManualResult()
 	}
 	spec := defaultProviders[index]
+	if spec.Pinned {
+		return domain.RunnerMaintenanceResult{Status: "manual", Message: "该 CLI 由平台固定版本提供，请通过平台镜像更新"}
+	}
 	if !cliListsUpdate(ctx, rt.BinaryPath, spec.Update) {
 		return cliUpdateManualResult()
 	}

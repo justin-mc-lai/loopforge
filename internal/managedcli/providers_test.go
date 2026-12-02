@@ -14,6 +14,9 @@ import (
 func providerNames() []string {
 	names := make([]string, 0, len(providerSpecs))
 	for name := range providerSpecs {
+		if Pinned(name) {
+			continue
+		}
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -81,10 +84,10 @@ func TestEnabledProvidersSkipsEmptyEntries(t *testing.T) {
 func TestEnabledProvidersRestrictsScheduledAndManualUpdates(t *testing.T) {
 	f := newUpdaterFixture(t)
 	ctx := context.Background()
-	t.Setenv(providerAllowlistEnv, " ,pi,,opencode,pi, ")
+	t.Setenv(providerAllowlistEnv, " ,pi,,kimi,pi, ")
 	report, err := f.manager.Check(ctx)
 	must(t, err)
-	if len(report.Results) != 2 || report.Results[0].Provider != "opencode" || report.Results[1].Provider != "pi" {
+	if len(report.Results) != 2 || report.Results[0].Provider != "kimi" || report.Results[1].Provider != "pi" {
 		t.Fatalf("unexpected scheduled providers: %+v", report.Results)
 	}
 	if _, err := f.manager.UpdateProvider(ctx, "cursor"); err == nil || !strings.Contains(err.Error(), "not enabled") {
@@ -93,10 +96,10 @@ func TestEnabledProvidersRestrictsScheduledAndManualUpdates(t *testing.T) {
 	f.setVersion("2.0.0")
 	_, err = f.manager.UpdateProvider(ctx, "pi")
 	must(t, err)
-	t.Setenv(providerAllowlistEnv, "opencode")
+	t.Setenv(providerAllowlistEnv, "kimi")
 	report, err = f.manager.Update(ctx)
 	must(t, err)
-	if len(report.Results) != 1 || report.Results[0].Provider != "opencode" || f.state(t).Current["pi"].Version != "2.0.0" {
+	if len(report.Results) != 1 || report.Results[0].Provider != "kimi" || f.state(t).Current["pi"].Version != "2.0.0" {
 		t.Fatalf("bulk update altered the excluded installation: %+v", report.Results)
 	}
 	_, err = f.manager.Rollback(ctx, "pi")
@@ -140,9 +143,12 @@ func TestFixedProvidersAndSafetyBounds(t *testing.T) {
 			t.Fatalf("official package or compatibility arguments changed for %s", provider)
 		}
 	}
-	all := []string{"agy", "claude-code", "codebuddy", "codex", "cursor", "dsh", "kimi", "opencode", "pi"}
+	all := []string{"agy", "claude-code", "codebuddy", "codex", "cursor", "dsh", "kimi", "pi"}
 	if !reflect.DeepEqual(providerNames(), all) || Supports("zcode") {
 		t.Fatal("managed CLI scope changed")
+	}
+	if !Supports("opencode") || !Pinned("opencode") {
+		t.Fatal("opencode must stay known but pinned")
 	}
 	for _, root := range []string{"", "/", "relative", "/tmp/../tmp/cli"} {
 		if _, err := NewManager(root); err == nil {

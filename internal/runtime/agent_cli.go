@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -201,7 +202,19 @@ func WriteAgentCLIMCPConfig(kind string, home AgentCLIHome, entries map[string]a
 		if options.ReadOnly {
 			permission = map[string]any{"edit": "deny", "bash": "deny", "webfetch": "deny", "websearch": "deny", "external_directory": "deny", "task": "deny"}
 		}
-		document = map[string]any{"$schema": "https://opencode.ai/config.json", "mcp": servers, "permission": permission, "autoupdate": false, "share": "disabled"}
+		// OpenCode keeps plugins, instructions, agents and skills in the same
+		// document as MCP. Rewriting only the managed keys keeps a preset
+		// (such as pstack) loaded across every later MCP write.
+		merged, err := readOpenCodeConfig(home, rel)
+		if err != nil {
+			return err
+		}
+		merged["$schema"] = "https://opencode.ai/config.json"
+		merged["mcp"] = servers
+		merged["permission"] = permission
+		merged["autoupdate"] = false
+		merged["share"] = "disabled"
+		document = merged
 	case AgentCLIDeepSeek:
 		if len(dshInserts) == 0 {
 			document = []any{}
@@ -284,6 +297,42 @@ func deepSeekMCPInsert(id string, entry map[string]any) map[string]any {
 
 // agyChatPermissions are the Antigravity deny rules of AI 对话.
 var agyChatPermissions = map[string]any{"allow": []string{"mcp(*)"}, "deny": []string{"command(*)", "write_file(*)", "read_url(*)"}}
+
+// readOpenCodeConfig loads the existing OpenCode document so a managed MCP
+// write keeps every field the platform does not own. A missing file starts an
+// empty document; a malformed one is an error, never silently replaced.
+func readOpenCodeConfig(home AgentCLIHome, rel string) (map[string]any, error) {
+	data, err := readAgentCLIFile(home, rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]any{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	document := map[string]any{}
+	if err := json.Unmarshal(data, &document); err != nil {
+		return nil, fmt.Errorf("现有的 %s 不是有效 JSON：%w", filepath.Base(rel), err)
+	}
+	if document == nil {
+		return map[string]any{}, nil
+	}
+	return document, nil
+}
+
+// readAgentCLIFile reads a file below home with the same path rules as
+// writeAgentCLIFile.
+func readAgentCLIFile(home AgentCLIHome, rel string) ([]byte, error) {
+	rel = filepath.Clean(filepath.ToSlash(rel))
+	if !filepath.IsLocal(rel) || filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") {
+		return nil, fmt.Errorf("invalid agent CLI file path %q", rel)
+	}
+	root, err := openAgentCLIHome(home)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(rel)
+}
 
 func writeAgentCLIFile(home AgentCLIHome, rel string, data []byte) error {
 	rel = filepath.Clean(filepath.ToSlash(rel))
@@ -420,12 +469,19 @@ func ApplyAgentCLICredential(kind string, cred ProviderCredential, options Agent
 			modelConfig["attachment"] = true
 			modelConfig["modalities"] = map[string][]string{"input": {"text", "image"}, "output": {"text"}}
 		}
+		// OpenCode 2 reads provider definitions from `providers`; the
+		// OpenCode 1 key `provider` is ignored and the run then makes no
+		// model request at all.
 		config := map[string]any{
-			"provider": map[string]any{"agentflow": map[string]any{
-				"npm":     npm,
-				"name":    "AgentFlow",
-				"options": map[string]any{"baseURL": endpoint, "apiKey": "{env:" + agentCLIKeyEnv + "}"},
-				"models":  map[string]any{model: modelConfig},
+			"providers": map[string]any{"agentflow": map[string]any{
+				// OpenCode 2 names the AI SDK package with `package` and
+				// passes connection settings under `settings`. The OpenCode 1
+				// names `npm`/`options` are ignored, which leaves the run
+				// without any model request.
+				"package":  "aisdk:" + npm,
+				"name":     "AgentFlow",
+				"settings": map[string]any{"baseURL": endpoint, "apiKey": "{env:" + agentCLIKeyEnv + "}"},
+				"models":   map[string]any{model: modelConfig},
 			}},
 			"model":      "agentflow/" + model,
 			"autoupdate": false,
@@ -437,6 +493,13 @@ func ApplyAgentCLICredential(kind string, cred ProviderCredential, options Agent
 		content, _ := json.Marshal(config)
 		env[agentCLIKeyEnv] = key
 		env["OPENCODE_CONFIG_CONTENT"] = string(content)
+		// The pstack plugin reads its sheet from XDG_CONFIG_HOME (or
+		// ~/.config). Pin it to this private HOME so a host setting cannot
+		// point the run at someone else's routing configuration.
+		env["XDG_CONFIG_HOME"] = filepath.ToSlash(filepath.Join(homeEnv, ".config"))
+		if err := WritePStackModelSheet(home, model); err != nil {
+			return nil, nil, err
+		}
 	case AgentCLICursor:
 		env["CURSOR_API_KEY"] = key
 		if model != "" {

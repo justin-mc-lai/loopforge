@@ -30,29 +30,29 @@ func TestInstallOnDemandCLIInstallsNPMPackageOnce(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "npm.log")
 	t.Setenv("AGENTFLOW_RUNTIME_CLI_DIR", root)
 	t.Setenv("NPM_TEST_LOG", log)
-	t.Setenv("NPM_TEST_BIN", "opencode")
+	t.Setenv("NPM_TEST_BIN", "pi")
 	useFakeCommands(t, map[string]string{"npm": genericFakeNPM})
 
-	first, err := InstallOnDemandCLI(context.Background(), "opencode")
+	first, err := InstallOnDemandCLI(context.Background(), "pi")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(root, "opencode", "current", "node_modules", ".bin", "opencode")
+	want := filepath.Join(root, "pi", "current", "node_modules", ".bin", "pi")
 	if first != want {
 		t.Fatalf("binary %q", first)
 	}
-	if got, ok := OnDemandCLIPath("opencode"); !ok || got != want {
+	if got, ok := OnDemandCLIPath("pi"); !ok || got != want {
 		t.Fatalf("installed path %q %v", got, ok)
 	}
-	second, err := InstallOnDemandCLI(context.Background(), "opencode")
+	second, err := InstallOnDemandCLI(context.Background(), "pi")
 	if err != nil || second != want {
 		t.Fatalf("reuse %q %v", second, err)
 	}
 	calls, _ := os.ReadFile(log)
-	if strings.Count(string(calls), "\n") != 1 || !strings.Contains(string(calls), "opencode-ai") || !strings.Contains(string(calls), "--engine-strict") || strings.Contains(string(calls), "--engine-strict=false") {
+	if strings.Count(string(calls), "\n") != 1 || !strings.Contains(string(calls), "@earendil-works/pi-coding-agent") || !strings.Contains(string(calls), "--engine-strict") || strings.Contains(string(calls), "--engine-strict=false") {
 		t.Fatalf("npm calls: %s", calls)
 	}
-	if staged, _ := filepath.Glob(filepath.Join(root, "opencode", ".install-*")); len(staged) != 0 {
+	if staged, _ := filepath.Glob(filepath.Join(root, "pi", ".install-*")); len(staged) != 0 {
 		t.Fatalf("staging directories left behind: %v", staged)
 	}
 }

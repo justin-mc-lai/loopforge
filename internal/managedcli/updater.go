@@ -68,12 +68,18 @@ func (m *Manager) UpdateProvider(ctx context.Context, provider string) (Report, 
 	if !Supports(provider) {
 		return Report{}, fmt.Errorf("unsupported managed CLI %q", provider)
 	}
+	if Pinned(provider) {
+		return Report{}, fmt.Errorf("managed CLI %q is pinned by the platform and cannot be updated", provider)
+	}
 	return m.run(ctx, "update", provider)
 }
 
 // Rollback is explicit, never triggered by task/model errors. Existing run pins
 // stay immutable and automatic updates never retry the rejected version.
 func (m *Manager) Rollback(ctx context.Context, provider string) (Report, error) {
+	if Pinned(provider) {
+		return Report{}, fmt.Errorf("managed CLI %q is pinned by the platform and has no managed installation", provider)
+	}
 	return m.run(ctx, "rollback", provider)
 }
 
