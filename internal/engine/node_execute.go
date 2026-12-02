@@ -1175,6 +1175,9 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 			}
 		}
 		output, err = runOnce(loopFeedback)
+		if runtime.IsToolBudgetError(err) {
+			break
+		}
 		if e.dropLostCLISession(runID, node.ID, output, err) {
 			output, err = runOnce("")
 		}
@@ -1363,6 +1366,10 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	e.attachLoopRetro(runID, node.ID, retroWorkspace, lastIteration, err, failedAction)
 	if err != nil {
 		frozen := e.freezeAvailableArtifacts(runID, effectiveNode, sb.Workspace(), reported, output)
+		if runtime.IsToolBudgetError(err) {
+			failNode(err, false)
+			return
+		}
 		if ctx.Err() != nil || runtime.IsSandboxInterrupt(err) {
 			if ctx.Err() == nil {
 				e.requeueInterruptedNode(runID, node.ID, executionAttempt, executionGeneration)

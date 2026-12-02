@@ -50,6 +50,9 @@ func TestPrepareRemoteProvidersAndBuiltinGate(t *testing.T) {
 		if err != nil || prepared.Builtin || len(prepared.Command.Argv) == 0 {
 			t.Fatalf("%s prepared=%+v err=%v", kind, prepared, err)
 		}
+		if !prepared.Command.OwnProcessGroup {
+			t.Fatalf("%s remote command does not own its process group", kind)
+		}
 	}
 	workspace := t.TempDir()
 	gate := ".agentflow/gate.json"
