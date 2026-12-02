@@ -25,6 +25,9 @@ type providerSpec struct {
 	Help         []string
 	Flags        []string
 	RelaxEngines bool
+	// Pinned CLIs are shipped by the platform at one verified version. The
+	// updater must not replace them with the registry's latest release.
+	Pinned bool
 }
 
 var providerSpecs = map[string]providerSpec{
@@ -48,7 +51,7 @@ var providerSpecs = map[string]providerSpec{
 		Flags: []string{"--output-format", "--agent-file", "--session"},
 	},
 	"opencode": {
-		Package: "opencode-ai", Binary: "opencode", Help: []string{"run", "--help"},
+		Binary: "opencode", Help: []string{"run", "--help"}, Pinned: true,
 		Flags: []string{"--format", "--thinking", "--model", "--session"},
 	},
 	"pi": {
@@ -74,6 +77,7 @@ var providerSpecs = map[string]providerSpec{
 // rollback remain accessible when a provider is excluded.
 func EnabledProviders() ([]string, error) {
 	selected := map[string]struct{}{}
+	pinnedListed := false
 	for _, item := range strings.Split(os.Getenv(providerAllowlistEnv), ",") {
 		name := strings.TrimSpace(item)
 		if name == "" {
@@ -82,9 +86,21 @@ func EnabledProviders() ([]string, error) {
 		if !Supports(name) {
 			return nil, fmt.Errorf("%s contains unsupported CLI %q", providerAllowlistEnv, name)
 		}
+		if Pinned(name) {
+			// The platform installs this CLI itself. Listing it in the
+			// update allowlist would replace the verified build.
+			pinnedListed = true
+			continue
+		}
 		selected[name] = struct{}{}
 	}
 	if len(selected) == 0 {
+		if pinnedListed {
+			// An allowlist naming only pinned CLIs means "update nothing";
+			// falling back to the defaults would update CLIs the operator
+			// did not name.
+			return []string{}, nil
+		}
 		if os.Getenv("AGENTFLOW_SKIP_CODEBUDDY_INSTALL") == "1" {
 			return []string{"claude-code", "codex"}, nil
 		}
@@ -132,8 +148,14 @@ func validProviderVersion(provider, version string) bool {
 	return releaseVersion.MatchString(version)
 }
 
-// Supports reports whether the platform updater owns this provider.
+// Supports reports whether the platform updater knows this provider.
 func Supports(provider string) bool {
 	_, ok := providerSpecs[provider]
 	return ok
+}
+
+// Pinned reports whether the platform ships the provider itself, so an update
+// would replace the verified build with an unrelated release.
+func Pinned(provider string) bool {
+	return providerSpecs[provider].Pinned
 }

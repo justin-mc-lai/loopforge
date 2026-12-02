@@ -34,6 +34,24 @@ RUN --mount=type=cache,target=/root/.npm apt-get update && apt-get install -y --
  && npm install -g @openai/codex@0.162.1 @deepseek-ai/dsh@0.2.2-rc.1 @wecom/cli@1.3.4 \
  && wecom-cli --version \
  && if [ -n "$CODEBUDDY_PACKAGE" ]; then npm install -g "$CODEBUDDY_PACKAGE"; fi
+# OpenCode 2 is pinned, not tracked from a tag: its config document, subagent
+# tool and npm package differ from OpenCode 1. The hash is the release tarball
+# from the platform's own table (internal/runtime/cli_pinned.go).
+ARG TARGETARCH
+ARG OPENCODE_VERSION=2.4.3
+ARG OPENCODE_SHA256_AMD64=e1fbde9c041bab547842149d09273f387aa4062fda51f9c16af7dc339abb01be
+ARG OPENCODE_SHA256_ARM64=b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3
+RUN case "${TARGETARCH:-amd64}" in \
+      amd64) arch=x64 sum="${OPENCODE_SHA256_AMD64}" ;; \
+      arm64) arch=arm64 sum="${OPENCODE_SHA256_ARM64}" ;; \
+      *) echo "unsupported arch ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/@opencode/cli-linux-${arch}/-/cli-linux-${arch}-${OPENCODE_VERSION}.tgz" \
+ && echo "${sum}  /tmp/opencode.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/opencode.tgz -C /tmp package/bin/opencode \
+ && install -m 0755 /tmp/package/bin/opencode /usr/local/bin/opencode \
+ && rm -rf /tmp/package /tmp/opencode.tgz \
+ && opencode --version
 # A relocatable Python that sandboxes of images without python3 mount for the
 # native CLI hooks (internal/runtime/toolchain.go). Its terminfo database has
 # names differing only in case, which a case-insensitive data directory (macOS)

@@ -277,6 +277,16 @@ func dockerCLISetup(provider, binary string) (string, error) {
 		installer = "npm install --no-audit --no-fund " + flags + "--prefix /opt/loopforge/conversation-cli " + shellSingleQuote(spec.Package) + " >&2\nln -sf ../node_modules/.bin/" + shellSingleQuote(binary) + " /opt/loopforge/conversation-cli/bin/" + shellSingleQuote(binary)
 	} else if spec.InstallerURL != "" {
 		installer = "export HOME=/opt/loopforge/conversation-cli\n" + scriptCLIInstaller(spec.InstallerURL)
+	} else if spec.Pinned {
+		release, ok := OpenCodePinnedRelease(goruntime.GOOS, goruntime.GOARCH)
+		if !ok {
+			return "", fmt.Errorf("固定版本的 %s 尚不支持当前平台 %s/%s", provider, goruntime.GOOS, goruntime.GOARCH)
+		}
+		pinned, err := pinnedCLIInstallerShell(release)
+		if err != nil {
+			return "", err
+		}
+		installer = pinned
 	} else {
 		switch provider {
 		case AgentCLIZCode:

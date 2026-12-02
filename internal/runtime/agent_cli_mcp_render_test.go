@@ -151,3 +151,105 @@ func TestWriteAgentCLIMCPConfigStdioArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteAgentCLIMCPConfigOpenCodePreservesPresetConfig(t *testing.T) {
+	home := t.TempDir()
+	preset := map[string]any{
+		"$schema":      "https://opencode.ai/config.json",
+		"plugins":      []any{"/workspace/.agentflow/capability/pstack/opencode"},
+		"instructions": []any{"/workspace/home/.config/opencode/pstack-models.md"},
+		"agents":       map[string]any{"reviewer": map[string]any{"model": "agentflow/review"}},
+		"skills":       map[string]any{"paths": []any{"/workspace/skills"}},
+		"provider":     map[string]any{"agentflow": map[string]any{"name": "AgentFlow"}},
+		"mcp":          map[string]any{"stale": map[string]any{"type": "remote"}},
+	}
+	data, _ := json.Marshal(preset)
+	if err := os.MkdirAll(filepath.Join(home, ".config/opencode"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".config/opencode/opencode.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string]any{"gw": map[string]any{"type": "http", "url": "http://127.0.0.1:1/mcp"}}
+	if err := WriteAgentCLIMCPConfig(AgentCLIOpenCode, HostAgentCLIHome(home), entries, AgentCLIMCPOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	doc := readAgentCLIMCPDoc(t, home, ".config/opencode/opencode.json").(map[string]any)
+	for _, key := range []string{"plugins", "instructions", "agents", "skills", "provider"} {
+		if !reflect.DeepEqual(normalizeJSON(t, doc[key]), normalizeJSON(t, preset[key])) {
+			t.Fatalf("%s was not preserved: %v", key, doc[key])
+		}
+	}
+	if _, stale := doc["mcp"].(map[string]any)["stale"]; stale {
+		t.Fatalf("managed MCP entries were not replaced: %v", doc["mcp"])
+	}
+	if _, ok := doc["mcp"].(map[string]any)["gw"]; !ok {
+		t.Fatalf("managed MCP entry missing: %v", doc["mcp"])
+	}
+	if doc["autoupdate"] != false || doc["share"] != "disabled" {
+		t.Fatalf("managed switches: %v %v", doc["autoupdate"], doc["share"])
+	}
+
+	// A later read-only (AI 对话) write keeps the preset as well.
+	if err := WriteAgentCLIMCPConfig(AgentCLIOpenCode, HostAgentCLIHome(home), entries, AgentCLIMCPOptions{ReadOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	doc = readAgentCLIMCPDoc(t, home, ".config/opencode/opencode.json").(map[string]any)
+	if !reflect.DeepEqual(normalizeJSON(t, doc["plugins"]), normalizeJSON(t, preset["plugins"])) {
+		t.Fatalf("read-only write dropped plugins: %v", doc["plugins"])
+	}
+	if permission := doc["permission"].(map[string]any); permission["bash"] != "deny" {
+		t.Fatalf("read-only permission: %v", permission)
+	}
+}
+
+func TestWriteAgentCLIMCPConfigOpenCodeRejectsMalformedDocument(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".config/opencode"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".config/opencode/opencode.json")
+	broken := []byte(`{"plugins": [`)
+	if err := os.WriteFile(path, broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string]any{"gw": map[string]any{"url": "http://127.0.0.1:1/mcp"}}
+	if err := WriteAgentCLIMCPConfig(AgentCLIOpenCode, HostAgentCLIHome(home), entries, AgentCLIMCPOptions{}); err == nil {
+		t.Fatal("malformed opencode.json was overwritten")
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(broken) {
+		t.Fatalf("malformed document changed: %s", got)
+	}
+	if err := os.WriteFile(path, []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteAgentCLIMCPConfig(AgentCLIOpenCode, HostAgentCLIHome(home), entries, AgentCLIMCPOptions{}); err == nil {
+		t.Fatal("non-object opencode.json was overwritten")
+	}
+}
+
+func TestWritePStackModelSheet(t *testing.T) {
+	home := t.TempDir()
+	if err := WritePStackModelSheet(HostAgentCLIHome(home), "qwen3.7-plus"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".config/opencode/pstack-models.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "feature: agentflow/qwen3.7-plus") || !strings.Contains(text, "session hook: on") {
+		t.Fatalf("sheet:\n%s", text)
+	}
+	if strings.Contains(text, "session hook: off") {
+		t.Fatalf("sheet disables routing:\n%s", text)
+	}
+	if err := WritePStackModelSheet(HostAgentCLIHome(home), ""); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(filepath.Join(home, ".config/opencode/pstack-models.md"))
+	if !strings.Contains(string(data), "feature: inherit-parent") {
+		t.Fatalf("sheet without a model:\n%s", data)
+	}
+}

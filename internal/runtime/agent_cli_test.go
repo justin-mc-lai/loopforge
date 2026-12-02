@@ -149,6 +149,16 @@ func TestApplyAgentCLICredential(t *testing.T) {
 	if env[agentCLIKeyEnv] != "secret-key" || strings.Contains(env["OPENCODE_CONFIG_CONTENT"], "secret-key") || !strings.Contains(env["OPENCODE_CONFIG_CONTENT"], `"baseURL":"https://gw.example/v1"`) || !strings.Contains(env["OPENCODE_CONFIG_CONTENT"], "@ai-sdk/anthropic") {
 		t.Fatalf("opencode env: %v", env)
 	}
+	content := env["OPENCODE_CONFIG_CONTENT"]
+	if strings.Contains(content, `"provider":`) || !strings.Contains(content, `"providers":{"agentflow"`) {
+		t.Fatalf("OpenCode 2 provider key: %s", content)
+	}
+	if !strings.Contains(content, `"package":"aisdk:@ai-sdk/anthropic"`) || !strings.Contains(content, `"settings":{`) || strings.Contains(content, `"npm":`) || strings.Contains(content, `"options":`) {
+		t.Fatalf("OpenCode 2 provider shape: %s", content)
+	}
+	if env["XDG_CONFIG_HOME"] != filepath.ToSlash(filepath.Join(home, ".config")) {
+		t.Fatalf("pstack config home: %q", env["XDG_CONFIG_HOME"])
+	}
 	if env["OPENCODE_DISABLE_AUTOUPDATE"] != "1" {
 		t.Fatal("OpenCode auto-updater is enabled")
 	}

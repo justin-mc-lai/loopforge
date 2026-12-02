@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -34,6 +35,9 @@ type onDemandCLI struct {
 	// Bundled CLIs ship in the published image, so its sandboxes never
 	// install them.
 	Bundled bool
+	// Pinned CLIs install one verified release instead of the registry's
+	// latest version, so package updates never change the command surface.
+	Pinned bool
 }
 
 var onDemandInstallSlot = make(chan struct{}, 1)
@@ -43,7 +47,7 @@ func onDemandCLICatalog() map[string]onDemandCLI {
 		"codex":       {Engine: "codex", Binary: "codex", Package: "@openai/codex", Bundled: true},
 		"codebuddy":   {Engine: "codebuddy", Binary: "codebuddy", Package: "@tencent-ai/codebuddy-code", Bundled: true},
 		"claude-code": {Engine: "claude-code", Binary: "claude", Package: "@anthropic-ai/claude-code"},
-		"opencode":    {Engine: "opencode", Binary: "opencode", Package: "opencode-ai"},
+		"opencode":    {Engine: "opencode", Binary: "opencode", Pinned: true},
 		"cursor":      {Engine: "cursor", Binary: cursorCLIBinary, InstallerURL: cursorInstallerURL},
 		"agy":         {Engine: "agy", Binary: "agy", InstallerURL: agyInstallerURL},
 		"kimi":        {Engine: "kimi", Binary: "kimi", Package: "@moonshot-ai/kimi-code"},
@@ -93,6 +97,13 @@ func onDemandBinary(spec onDemandCLI) string {
 	if spec.Engine == "claude-code" {
 		return claudeCodeBinary(root)
 	}
+	if spec.Pinned {
+		release, ok := OpenCodePinnedRelease(runtime.GOOS, runtime.GOARCH)
+		if !ok {
+			return ""
+		}
+		return filepath.Join(root, spec.Engine, release.Version, spec.Binary)
+	}
 	return filepath.Join(root, spec.Engine, "current", "node_modules", ".bin", spec.Binary)
 }
 
@@ -125,6 +136,16 @@ func InstallOnDemandCLIWithProgress(ctx context.Context, engine string, report C
 		path, err = ensureClaudeCode(ctx, report)
 	case spec.Engine == AgentCLICursor && sharedCursorCLIPath() != "":
 		path, err = prepareSharedCursorCLI(ctx, true, report)
+	case spec.Pinned:
+		root := RuntimeCLIDir()
+		if root == "" {
+			return "", errors.New("没有配置 CLI 安装目录")
+		}
+		release, ok := OpenCodePinnedRelease(runtime.GOOS, runtime.GOARCH)
+		if !ok {
+			return "", fmt.Errorf("固定版本的 %s 尚不支持当前平台 %s/%s", onDemandCLILabel(spec.Engine), runtime.GOOS, runtime.GOARCH)
+		}
+		path, err = installPinnedCLI(ctx, root, release, report)
 	case spec.InstallerURL != "":
 		home, homeErr := os.UserHomeDir()
 		if homeErr != nil || strings.TrimSpace(home) == "" {

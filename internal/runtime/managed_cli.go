@@ -33,7 +33,7 @@ func pinNativeExecutorCLI(ctx context.Context, driver, runID string, executor do
 	}
 	root := strings.TrimSpace(os.Getenv("AGENTFLOW_MANAGED_CLI_ROOT"))
 	kind := strings.TrimSpace(executor.Kind)
-	if root == "" || !managedcli.Supports(kind) {
+	if root == "" || !managedcli.Supports(kind) || managedcli.Pinned(kind) {
 		return "", nil, nil
 	}
 	if binary := strings.TrimSpace(executor.Binary); binary != "" && binary != conversationBinary(kind) {

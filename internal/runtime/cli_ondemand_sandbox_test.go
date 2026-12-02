@@ -293,6 +293,9 @@ func TestOnDemandCLICatalogMarksBundledCLIs(t *testing.T) {
 	if pkg := catalog["dsh"].Package; pkg != "@deepseek-ai/dsh@"+DeepSeekHarnessVersion || !catalog["dsh"].RelaxEngines {
 		t.Fatalf("dsh must pin its release and relax engines: %+v", catalog["dsh"])
 	}
+	if !catalog["opencode"].Pinned || catalog["opencode"].Package != "" {
+		t.Fatalf("opencode must use the pinned installer: %+v", catalog["opencode"])
+	}
 }
 
 func TestSensitiveProcessEnvironmentKeyMatchesCredentialSuffixes(t *testing.T) {
