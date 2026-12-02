@@ -219,6 +219,9 @@ func preserveLocalSyncFields(v *domain.Issue, old domain.Issue) {
 	if len(v.SOPBindings) == 0 {
 		v.SOPBindings = old.SOPBindings
 	}
+	if v.SpecBinding == nil {
+		v.SpecBinding = old.SpecBinding
+	}
 	if strings.TrimSpace(v.Kind) == "" {
 		v.Kind = old.Kind
 	}

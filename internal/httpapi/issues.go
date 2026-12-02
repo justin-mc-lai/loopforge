@@ -474,6 +474,9 @@ func mergeIssueEdit(v, existing domain.Issue) domain.Issue {
 	if v.SOPBindings == nil && existing.SOPBindings != nil {
 		v.SOPBindings = existing.SOPBindings
 	}
+	if v.SpecBinding == nil {
+		v.SpecBinding = existing.SpecBinding
+	}
 	if v.PlaybookID == "" {
 		v.PlaybookID = existing.PlaybookID
 	}
@@ -509,20 +512,22 @@ type issueRoute struct {
 }
 
 var issueRoutes = map[string]issueRoute{
-	"/api/issues/:id":                     {handle: issuesHandlers.issueDetail, methods: []string{http.MethodGet, http.MethodDelete}},
-	"/api/issues/:id/images/:imageId":     {handle: issuesHandlers.issueImage, methods: []string{http.MethodGet}},
-	"/api/issues/:id/comments":            {handle: issuesHandlers.addIssueComment, methods: []string{http.MethodPost}},
-	"/api/issues/:id/runs":                {handle: issuesHandlers.issueRuns, methods: []string{http.MethodGet}},
-	"/api/issues/:id/clarification":       {handle: issuesHandlers.submitIssueClarification, methods: []string{http.MethodPost}},
-	"/api/issues/:id/chat-clarify":        {handle: issuesHandlers.chatClarifyIssue, methods: []string{http.MethodGet, http.MethodPost}},
-	"/api/issues/:id/clarify-models":      {handle: issuesHandlers.clarifyModels, methods: []string{http.MethodGet}},
-	"/api/issues/:id/chat-clarify/cancel": {handle: issuesHandlers.cancelChatClarifyIssue, methods: []string{http.MethodPost}},
-	"/api/issues/:id/reopen":              {handle: issuesHandlers.reopenIssue, methods: []string{http.MethodPost}},
-	"/api/issues/:id/close":               {handle: issuesHandlers.closeIssue, methods: []string{http.MethodPost}},
-	"/api/issues/:id/resync-tapd":         {handle: issuesHandlers.resyncTAPDIssue, methods: []string{http.MethodPost}},
-	"/api/issues/:id/requirement":         {handle: issuesHandlers.issueRequirement, methods: []string{http.MethodGet}},
-	"/api/issues/:id/sops":                {handle: issuesHandlers.issueSOPs, methods: []string{http.MethodGet, http.MethodPut}},
-	"/api/issues/:id/dispatch":            {handle: issuesHandlers.dispatchIssueRoute, methods: []string{http.MethodPost}},
+	"/api/issues/:id":                      {handle: issuesHandlers.issueDetail, methods: []string{http.MethodGet, http.MethodDelete}},
+	"/api/issues/:id/images/:imageId":      {handle: issuesHandlers.issueImage, methods: []string{http.MethodGet}},
+	"/api/issues/:id/comments":             {handle: issuesHandlers.addIssueComment, methods: []string{http.MethodPost}},
+	"/api/issues/:id/runs":                 {handle: issuesHandlers.issueRuns, methods: []string{http.MethodGet}},
+	"/api/issues/:id/clarification":        {handle: issuesHandlers.submitIssueClarification, methods: []string{http.MethodPost}},
+	"/api/issues/:id/chat-clarify":         {handle: issuesHandlers.chatClarifyIssue, methods: []string{http.MethodGet, http.MethodPost}},
+	"/api/issues/:id/clarify-models":       {handle: issuesHandlers.clarifyModels, methods: []string{http.MethodGet}},
+	"/api/issues/:id/chat-clarify/cancel":  {handle: issuesHandlers.cancelChatClarifyIssue, methods: []string{http.MethodPost}},
+	"/api/issues/:id/reopen":               {handle: issuesHandlers.reopenIssue, methods: []string{http.MethodPost}},
+	"/api/issues/:id/close":                {handle: issuesHandlers.closeIssue, methods: []string{http.MethodPost}},
+	"/api/issues/:id/resync-tapd":          {handle: issuesHandlers.resyncTAPDIssue, methods: []string{http.MethodPost}},
+	"/api/issues/:id/requirement":          {handle: issuesHandlers.issueRequirement, methods: []string{http.MethodGet}},
+	"/api/issues/:id/sops":                 {handle: issuesHandlers.issueSOPs, methods: []string{http.MethodGet, http.MethodPut}},
+	"/api/issues/:id/spec-binding":         {handle: issuesHandlers.specBinding, methods: []string{http.MethodGet, http.MethodPost, http.MethodDelete}},
+	"/api/issues/:id/spec-binding/confirm": {handle: issuesHandlers.confirmSpecBinding, methods: []string{http.MethodPost}},
+	"/api/issues/:id/dispatch":             {handle: issuesHandlers.dispatchIssueRoute, methods: []string{http.MethodPost}},
 }
 
 func (h issuesHandlers) issue(c *gin.Context) {

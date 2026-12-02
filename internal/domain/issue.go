@@ -30,8 +30,11 @@ type Issue struct {
 	// SOPMode "none" delivers the requirement without a LOOP (clarified and
 	// changed in conversations): no LOOP is bound by default and scheduled LOOPs
 	// never claim it. Empty on writes keeps the stored mode; "sop" clears it.
-	SOPMode      string `json:"sopMode,omitempty"`
-	RepositoryID string `json:"repositoryId,omitempty"`
+	SOPMode string `json:"sopMode,omitempty"`
+	// SpecBinding pins the requirement to an OpenSpec change. It is stored in
+	// this payload; no separate table owns its state.
+	SpecBinding  *SpecBinding `json:"specBinding,omitempty"`
+	RepositoryID string       `json:"repositoryId,omitempty"`
 	// RepositoryIDs lists every repository the issue touches. RepositoryID
 	// stays the legacy single-repository field (kept in sync with the first
 	// entry for display and external sync).

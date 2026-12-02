@@ -464,6 +464,8 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.Any("/api/issues/:id/resync-tapd", api.issues.issue)
 	g.Any("/api/issues/:id/requirement", api.issues.issue)
 	g.Any("/api/issues/:id/sops", api.issues.issue)
+	g.Any("/api/issues/:id/spec-binding", api.issues.issue)
+	g.Any("/api/issues/:id/spec-binding/confirm", api.issues.issue)
 	g.Any("/api/issues/:id/dispatch", api.issues.issue)
 	rooms := &roomsHandlers{deps: d}
 	g.GET("/api/rooms", rooms.rooms)

@@ -29,8 +29,11 @@ type TelemetryContext struct {
 	ProjectID       string `json:"projectId,omitempty"`
 	IssueID         string `json:"issueId,omitempty"`
 	// TAPDID is the external requirement key; local IssueID may differ across imports.
-	TAPDID            string `json:"tapdId,omitempty"`
-	ResponsibleUserID int64 `json:"responsibleUserId,omitempty"`
+	TAPDID string `json:"tapdId,omitempty"`
+	// SpecBindingHash freezes the confirmed OpenSpec change hash at dispatch,
+	// so a later edit cannot change what the run was asked to implement.
+	SpecBindingHash   string `json:"specBindingHash,omitempty"`
+	ResponsibleUserID int64  `json:"responsibleUserId,omitempty"`
 	// KnowledgeRefs optionally pins the running user's connector bindings for
 	// this SOP Run (nil = follow node KnowledgeRefs / role toggle).
 	KnowledgeRefs *[]KnowledgeRef `json:"knowledgeRefs,omitempty"`
