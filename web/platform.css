@@ -977,7 +977,7 @@ textarea.pa-input{height:auto;min-height:76px;padding:9px 11px;resize:vertical;l
 .repo-cap-row small{color:var(--muted-2);line-height:1.45}
 .repo-cap-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
 .repo-cap-badge.is-available{background:var(--pa-ok-bg);color:var(--pa-ok)}
-.repo-cap-badge.is-needs_credentials,.repo-cap-badge.is-needs_binding{background:var(--pa-warn-bg);color:var(--pa-warn)}
+.repo-cap-badge.is-needs_credentials,.repo-cap-badge.is-needs_binding,.repo-cap-badge.is-unverified{background:var(--pa-warn-bg);color:var(--pa-warn)}
 .repo-cap-badge.is-unsupported{background:var(--pa-elevated);color:var(--muted-2)}
 .repo-cap-note{margin:10px 0 0;color:var(--muted-2);font-size:11.5px;line-height:1.5}
 .repo-cap-actions{display:flex;justify-content:flex-end;margin-top:10px}

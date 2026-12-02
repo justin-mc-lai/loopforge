@@ -51,6 +51,50 @@ const manual = repoIdentityHTML({
 });
 assert.match(manual, /未识别托管平台/);
 assert.match(manual, /手动处理/);
+
+const gongfeng = repoIdentityHTML({
+  provider: "gongfeng", host: "git.example.com", path: "group/repo",
+  issueSync: { state: "available", connector: "gongfeng", reason: "工单与 PR 沿用现有工蜂连接器" },
+  pullRequests: { state: "available", connector: "gongfeng", reason: "工单与 PR 沿用现有工蜂连接器" },
+});
+assert.match(gongfeng, /工蜂/);
+assert.match(gongfeng, /可用/);
+assert.match(gongfeng, /现有工蜂连接器/);
+assert.doesNotMatch(gongfeng, /未识别托管平台/);
+assert.doesNotMatch(gongfeng, /手动处理/);
+
+const unverified = repoIdentityHTML({
+  provider: "github", host: "github.com", path: "owner/repo",
+  issueSync: { state: "unverified", reason: "保存时未能完成 GitHub 权限校验" },
+  pullRequests: { state: "unverified", reason: "保存时未能完成 GitHub 权限校验" },
+});
+assert.match(unverified, /未验证/);
+assert.match(unverified, /未能完成 GitHub 权限校验/);
+assert.doesNotMatch(unverified, /配置 GitHub 访问令牌/);
+
+const memberView = repoIdentityHTML({
+  provider: "github", host: "github.com", path: "owner/repo",
+  issueSync: { state: "needs_credentials", reason: "项目 Owner 未配置 GitHub 访问令牌" },
+  pullRequests: { state: "needs_credentials", reason: "项目 Owner 未配置 GitHub 访问令牌" },
+}, { ownerId: 7, currentId: 3, ownerName: "张三" });
+assert.match(memberView, /项目 Owner 张三/);
+assert.doesNotMatch(memberView, /data-repo-identity-credentials/);
+
+const ownerView = repoIdentityHTML({
+  provider: "github", host: "github.com", path: "owner/repo",
+  issueSync: { state: "needs_credentials", reason: "项目 Owner 未配置 GitHub 访问令牌" },
+  pullRequests: { state: "needs_credentials", reason: "项目 Owner 未配置 GitHub 访问令牌" },
+}, { ownerId: 7, currentId: 7, ownerName: "张三" });
+assert.match(ownerView, /data-repo-identity-credentials/);
+assert.doesNotMatch(ownerView, /当前登录用户不是 Owner/);
+
+const compact = repoIdentityHTML({
+  provider: "github", state: "needs_credentials", reason: "项目 Owner 未配置 GitHub 访问令牌",
+}, { ownerId: 7, currentId: 7 });
+assert.match(compact, /GitHub/);
+assert.match(compact, /需要访问令牌/);
+assert.doesNotMatch(compact, /github\.com\//);
+
 assert.equal(repoIdentityHTML(null), "");
 assert.equal(repoIdentityHTML({}), "");
 

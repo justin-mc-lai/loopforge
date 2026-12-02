@@ -21,37 +21,69 @@ function syncRepoDrawerDetect(){
   box.hidden=false;
 }
 let repoIdentityPreviewTimer=null,repoIdentityPreviewSeq=0;
-function repoCapabilityLabel(state){return {available:'可用',needs_credentials:'需要访问令牌',needs_binding:'待绑定',unsupported:'手动处理'}[state]||'手动处理'}
+function repoCapabilityLabel(state){return {available:'可用',needs_credentials:'需要访问令牌',needs_binding:'待绑定',unverified:'未验证',unsupported:'手动处理'}[state]||'手动处理'}
+// repoIdentityOwnerContext tells the card who owns the project's GitHub
+// credential. Capability reads the Owner's credential, so a member's token
+// cannot fix a needs_credentials card.
+function repoIdentityOwnerContext(){
+  const project=(state.data.projects||[]).find(p=>p.id===repoDrawerState.projectId);
+  const ownerId=Number(project?.ownerId)||0,currentId=Number(state.currentUser?.id)||0;
+  const owner=(state.data.users||[]).find(u=>Number(u.id)===ownerId);
+  return {ownerId,currentId,ownerName:owner?.chineseName||owner?.loginName||''};
+}
 // repoIdentityHTML renders the server's structured capability states. It never
-// inspects the URL itself: the server decides the hosting provider.
-function repoIdentityHTML(identity){
-  if(!identity||(!identity.provider&&!identity.host))return '';
-  const provider=identity.provider==='github'?'GitHub':identity.provider==='codeup'?'阿里云 Codeup':'未识别托管平台';
-  const issue=identity.issueSync||{},pull=identity.pullRequests||{};
+// inspects the URL itself: the server decides the hosting provider. The
+// compact bootstrap payload has one state; the full read adds host, path and
+// per-feature rows.
+function repoIdentityHTML(identity,context={}){
+  if(!identity||(!identity.provider&&!identity.host&&!identity.state))return '';
+  const provider=identity.provider==='github'?'GitHub':identity.provider==='codeup'?'阿里云 Codeup':identity.provider==='gongfeng'?'工蜂':'未识别托管平台';
+  const issue=identity.issueSync||{state:identity.state,reason:identity.reason},pull=identity.pullRequests||issue;
   const badge=cap=>{
-    const state=['available','needs_credentials','needs_binding','unsupported'].includes(cap.state)?cap.state:'unsupported';
+    const state=['available','needs_credentials','needs_binding','unverified','unsupported'].includes(cap.state)?cap.state:'unsupported';
     return `<span class="repo-cap-badge is-${state}">${escapeHTML(repoCapabilityLabel(state))}</span>`;
   };
   const row=(label,cap)=>`<div class="repo-cap-row"><span>${label}</span>${badge(cap)}<small>${escapeHTML(cap.reason||'')}</small></div>`;
+  const head=identity.host||identity.path?`<code>${escapeHTML(identity.host||'')}${identity.path?'/'+escapeHTML(identity.path):''}</code>`:'';
   let note='',action='';
   if(identity.provider==='github'){
     note=issue.state==='available'?'工单与 PR 使用 GitHub API；Git 克隆仍使用当前仓库地址。':'GitHub API 凭据与 SSH 密钥独立；SSH 能克隆不代表能读写工单。';
-    if(issue.state==='needs_credentials')action='<button type="button" class="button ghost small" data-repo-identity-credentials>配置 GitHub 访问令牌</button>';
+    if(issue.state==='needs_credentials'){
+      const ownerId=Number(context.ownerId)||0,currentId=Number(context.currentId)||0;
+      if(ownerId&&currentId&&ownerId!==currentId){
+        const owner=context.ownerName?`项目 Owner ${context.ownerName}`:'项目 Owner';
+        note=`GitHub 访问令牌由${owner}维护；当前登录用户不是 Owner，请让该 Owner 在自己的个人配置中配置访问令牌。`;
+      }else{
+        action='<button type="button" class="button ghost small" data-repo-identity-credentials>配置 GitHub 访问令牌</button>';
+      }
+    }
   }else if(identity.provider==='codeup'){
     note='仓库地址只能确认 Codeup，不能确定云效组织或空间。绑定后才导入工单，不会自动同步。';
     action='<button type="button" class="button ghost small" data-repo-identity-yunxiao>云效绑定</button>';
+  }else if(identity.provider==='gongfeng'){
+    note='工单与 PR 使用现有工蜂连接器；这里不需要配置 GitHub 凭据。';
   }else{
     note='未识别托管平台；工单与 PR 需手动处理。';
   }
-  return `<div class="repo-cap-head"><b>${provider}</b><code>${escapeHTML(identity.host||'')}${identity.path?'/'+escapeHTML(identity.path):''}</code></div>${row('工单',issue)}${row('PR / MR',pull)}<p class="repo-cap-note">${escapeHTML(note)}</p>${action?`<div class="repo-cap-actions">${action}</div>`:''}`;
+  return `<div class="repo-cap-head"><b>${provider}</b>${head}</div>${row('工单',issue)}${row('PR / MR',pull)}<p class="repo-cap-note">${escapeHTML(note)}</p>${action?`<div class="repo-cap-actions">${action}</div>`:''}`;
 }
 function renderRepoIdentity(identity,error){
   const box=$('#repoDrawerIdentity');if(!box)return;
   const picker=$('#repoDrawerForm [data-github-repositories]');
   if(picker)picker.hidden=!!identity&&identity.provider!=='github';
-  const html=error?`<p class="repo-cap-error">${escapeHTML(error)}</p>`:repoIdentityHTML(identity);
+  const html=error?`<p class="repo-cap-error">${escapeHTML(error)}</p>`:repoIdentityHTML(identity,repoIdentityOwnerContext());
   box.hidden=!html;
   box.innerHTML=html;
+}
+// The full identity carries host, path and per-feature reasons; bootstrap
+// only carries the compact state. Load it once when an existing repository
+// opens, and never on a list render.
+async function loadRepoIdentity(repoId){
+  const seq=++repoIdentityPreviewSeq;
+  try{
+    const repository=await api(`/api/repositories/${encodeURIComponent(repoId)}?includeIdentity=1`);
+    if(seq===repoIdentityPreviewSeq&&repoDrawerOpen()&&repoDrawerState.repoId===repoId)renderRepoIdentity(repository.identity);
+  }catch(err){/* the compact capability stays on screen */}
 }
 function scheduleRepoIdentityPreview(){
   const f=$('#repoDrawerForm');if(!f)return;
@@ -182,9 +214,11 @@ function openRepoDrawer(repoId=''){
   setRepoDrawerSwitch(repo?project.defaultRepositoryId===repo.id:!hasDefault);
   gitSSHKeyCache=null;
   repoDrawerError(false);syncRepoDrawerDetect();
-  if(repo?.identity)renderRepoIdentity(repo.identity);
-  else if(repoAddress)scheduleRepoIdentityPreview();
+  if(repo?.capability)renderRepoIdentity(repo.capability);
+  else if(repo?.identity)renderRepoIdentity(repo.identity);
   else renderRepoIdentity(null);
+  if(repo?.id)loadRepoIdentity(repo.id);
+  else if(repoAddress)scheduleRepoIdentityPreview();
   const drawer=$('#repoDrawer');
   drawer.inert=false;drawer.setAttribute('aria-hidden','false');
   drawer.classList.add('open');$('#repoDrawerScrim').classList.add('open');
