@@ -11,10 +11,19 @@
 -- The version row and its file rows are written in one transaction. There is
 -- no update path for a stored version: re-importing the same version fails.
 --
--- run_asset_pins.hash widens from VARCHAR(32) to VARCHAR(64) so a run pin can
--- hold an exact sha256 manifest hash. Existing evolution pins keep their
--- 16-character content hashes and are unaffected. Apply this script before
--- starting a binary that writes capability package pins.
+-- run_asset_pins changes for capability package pins:
+--   * asset_kind widens VARCHAR(16) -> VARCHAR(32): the pin kind is the
+--     18-character "capability_package", which the migration-043 width
+--     truncates on MySQL (INSERT IGNORE) or rejects under strict mode.
+--   * hash widens VARCHAR(32) -> VARCHAR(64) so a pin can hold an exact
+--     sha256 manifest hash. Existing evolution pins keep their 16-character
+--     content hashes and are unaffected.
+--   * the primary key gains version: one run may bind two agents to different
+--     versions of the same package and must keep both pins. Existing rows are
+--     unique on the old key, so the wider key accepts them unchanged.
+-- Apply this script before starting a binary that writes capability package
+-- pins. It is rerunnable: repeated MODIFY statements are no-ops and the
+-- primary key is replaced with the same definition.
 
 CREATE TABLE IF NOT EXISTS capability_packages (
   id             VARCHAR(64) NOT NULL,
@@ -49,4 +58,11 @@ CREATE TABLE IF NOT EXISTS capability_package_files (
   PRIMARY KEY (package_id, version, path)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-ALTER TABLE run_asset_pins MODIFY hash VARCHAR(64);
+UPDATE run_asset_pins SET version = 0 WHERE version IS NULL;
+
+ALTER TABLE run_asset_pins
+  MODIFY asset_kind VARCHAR(32) NOT NULL,
+  MODIFY hash VARCHAR(64),
+  MODIFY version BIGINT NOT NULL,
+  DROP PRIMARY KEY,
+  ADD PRIMARY KEY (run_id, asset_kind, asset_id, version);
