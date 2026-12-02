@@ -3,8 +3,10 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,5 +140,59 @@ func TestAgentSavePreservesCapabilityBindingEdits(t *testing.T) {
 	stored, _ = env.store.Agent("role-a")
 	if stored.CapabilityPackage != nil {
 		t.Fatalf("explicit null did not clear the binding: %+v", stored.CapabilityPackage)
+	}
+}
+
+// countingBody counts what the server pulls from a streamed request body.
+type countingBody struct {
+	r      io.Reader
+	served int64
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.served += int64(n)
+	return n, err
+}
+
+// fillBytes yields a fixed number of one repeated byte.
+type fillBytes struct{ remaining int64 }
+
+func (f *fillBytes) Read(p []byte) (int, error) {
+	if f.remaining <= 0 {
+		return 0, io.EOF
+	}
+	if int64(len(p)) > f.remaining {
+		p = p[:f.remaining]
+	}
+	for i := range p {
+		p[i] = 'a'
+	}
+	f.remaining -= int64(len(p))
+	return len(p), nil
+}
+
+// The body must be bounded before the agent save decodes it. The guard reads
+// only the prefix it needs; a 64 MiB body must not be buffered to inspect one
+// field, and the handler's own decode still rejects the oversized request.
+func TestAgentSaveBoundsPeekBeforeDecode(t *testing.T) {
+	env := newAgentSaveEnv(t)
+	const fill = 64 << 20
+	body := &countingBody{r: io.MultiReader(
+		strings.NewReader(`{"id":"huge-agent","name":"`),
+		&fillBytes{remaining: fill},
+		strings.NewReader(`"}`),
+	)}
+	req := httptest.NewRequest(http.MethodPut, "/api/agents", body)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	env.router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest && rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized save status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	// The guard peeks at most 2 MiB and the decoder adds at most its own 2 MiB
+	// cap. Reading the whole body means the unbounded buffer came back.
+	if body.served > 6<<20 {
+		t.Fatalf("server read %d bytes of a %d-byte body; the peek is unbounded", body.served, fill)
 	}
 }
