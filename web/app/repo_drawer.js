@@ -20,6 +20,53 @@ function syncRepoDrawerDetect(){
   $('#repoDrawerDetectPath').textContent=info.project;
   box.hidden=false;
 }
+let repoIdentityPreviewTimer=null,repoIdentityPreviewSeq=0;
+function repoCapabilityLabel(state){return {available:'可用',needs_credentials:'需要访问令牌',needs_binding:'待绑定',unsupported:'手动处理'}[state]||'手动处理'}
+// repoIdentityHTML renders the server's structured capability states. It never
+// inspects the URL itself: the server decides the hosting provider.
+function repoIdentityHTML(identity){
+  if(!identity||(!identity.provider&&!identity.host))return '';
+  const provider=identity.provider==='github'?'GitHub':identity.provider==='codeup'?'阿里云 Codeup':'未识别托管平台';
+  const issue=identity.issueSync||{},pull=identity.pullRequests||{};
+  const badge=cap=>{
+    const state=['available','needs_credentials','needs_binding','unsupported'].includes(cap.state)?cap.state:'unsupported';
+    return `<span class="repo-cap-badge is-${state}">${escapeHTML(repoCapabilityLabel(state))}</span>`;
+  };
+  const row=(label,cap)=>`<div class="repo-cap-row"><span>${label}</span>${badge(cap)}<small>${escapeHTML(cap.reason||'')}</small></div>`;
+  let note='',action='';
+  if(identity.provider==='github'){
+    note=issue.state==='available'?'工单与 PR 使用 GitHub API；Git 克隆仍使用当前仓库地址。':'GitHub API 凭据与 SSH 密钥独立；SSH 能克隆不代表能读写工单。';
+    if(issue.state==='needs_credentials')action='<button type="button" class="button ghost small" data-repo-identity-credentials>配置 GitHub 访问令牌</button>';
+  }else if(identity.provider==='codeup'){
+    note='仓库地址只能确认 Codeup，不能确定云效组织或空间。绑定后才导入工单，不会自动同步。';
+    action='<button type="button" class="button ghost small" data-repo-identity-yunxiao>云效绑定</button>';
+  }else{
+    note='未识别托管平台；工单与 PR 需手动处理。';
+  }
+  return `<div class="repo-cap-head"><b>${provider}</b><code>${escapeHTML(identity.host||'')}${identity.path?'/'+escapeHTML(identity.path):''}</code></div>${row('工单',issue)}${row('PR / MR',pull)}<p class="repo-cap-note">${escapeHTML(note)}</p>${action?`<div class="repo-cap-actions">${action}</div>`:''}`;
+}
+function renderRepoIdentity(identity,error){
+  const box=$('#repoDrawerIdentity');if(!box)return;
+  const html=error?`<p class="repo-cap-error">${escapeHTML(error)}</p>`:repoIdentityHTML(identity);
+  box.hidden=!html;
+  box.innerHTML=html;
+}
+function scheduleRepoIdentityPreview(){
+  const f=$('#repoDrawerForm');if(!f)return;
+  const value=f.elements.repoUrl.value.trim(),seq=++repoIdentityPreviewSeq;
+  clearTimeout(repoIdentityPreviewTimer);
+  if(!value){renderRepoIdentity(null);return}
+  const box=$('#repoDrawerIdentity');
+  if(box){box.hidden=false;box.innerHTML='<p class="repo-cap-loading">正在识别托管平台与工单能力…</p>'}
+  repoIdentityPreviewTimer=setTimeout(async()=>{
+    try{
+      const identity=await api('/api/repositories/identity',{method:'POST',body:JSON.stringify({projectId:repoDrawerState.projectId,repoUrl:value,provider:parseGongfengRepoURL(value)?.provider||''})});
+      if(seq===repoIdentityPreviewSeq&&repoDrawerOpen())renderRepoIdentity(identity);
+    }catch(err){
+      if(seq===repoIdentityPreviewSeq&&repoDrawerOpen())renderRepoIdentity(null,err.message||'无法识别仓库能力');
+    }
+  },300);
+}
 function fillRepoBranchNaming(form,naming){
   const fields=form.elements;
   const prefix=naming?.mode==='prefix'?(naming.prefix??''):'feature/';
@@ -133,13 +180,16 @@ function openRepoDrawer(repoId=''){
   setRepoDrawerSwitch(repo?project.defaultRepositoryId===repo.id:!hasDefault);
   gitSSHKeyCache=null;
   repoDrawerError(false);syncRepoDrawerDetect();
+  if(repo?.identity)renderRepoIdentity(repo.identity);
+  else if(repoAddress)scheduleRepoIdentityPreview();
+  else renderRepoIdentity(null);
   const drawer=$('#repoDrawer');
   drawer.inert=false;drawer.setAttribute('aria-hidden','false');
   drawer.classList.add('open');$('#repoDrawerScrim').classList.add('open');
   if(typeof mountGitHubRepoPicker==='function')mountGitHubRepoPicker(drawer.querySelector('[data-github-repositories]'),repository=>{
     f.elements.repoUrl.value=repository.html_url;
     f.elements.defaultBranch.value=repository.default_branch||'main';
-    syncRepoDrawerDetect();
+    syncRepoDrawerDetect();scheduleRepoIdentityPreview();
   });
   setTimeout(()=>f.elements.repoUrl.focus(),120);
 }
@@ -147,6 +197,8 @@ function closeRepoDrawer(opt){
   const drawer=$('#repoDrawer');if(!drawer||!drawer.classList.contains('open'))return;
   drawer.classList.remove('open');$('#repoDrawerScrim')?.classList.remove('open');
   drawer.setAttribute('aria-hidden','true');drawer.inert=true;
+  repoIdentityPreviewSeq++;
+  if(repoIdentityPreviewTimer){clearTimeout(repoIdentityPreviewTimer);repoIdentityPreviewTimer=null}
   const back=repoDrawerState.returnFocus;repoDrawerState.returnFocus=null;
   if(opt?.restoreFocus!==false&&back&&document.contains(back))back.focus?.();
 }
@@ -209,7 +261,7 @@ async function saveRepoDrawer(e){
 function bindRepoDrawer(){
   const f=$('#repoDrawerForm');if(!f||f.dataset.bound)return;f.dataset.bound='true';
   f.onsubmit=saveRepoDrawer;
-  f.elements.repoUrl.addEventListener('input',syncRepoDrawerDetect);
+  f.elements.repoUrl.addEventListener('input',()=>{syncRepoDrawerDetect();scheduleRepoIdentityPreview()});
   f.elements.name.addEventListener('input',()=>{repoDrawerState.nameTouched=!!f.elements.name.value.trim();syncRepoDrawerDetect()});
   f.elements.workBranchNamingMode.addEventListener('change',()=>syncRepoBranchNaming(f));
   f.elements.workBranchPrefix.addEventListener('change',()=>syncRepoBranchNaming(f));
@@ -220,6 +272,10 @@ function bindRepoDrawer(){
     if(manual)f.elements.workBranchCustomModel.focus();
   });
   $('#repoDrawerRename').onclick=()=>{repoDrawerState.nameTouched=true;$('#repoDrawerNameField').hidden=false;f.elements.name.focus();f.elements.name.select()};
+  $('#repoDrawerIdentity')?.addEventListener('click',e=>{
+    if(e.target.closest('[data-repo-identity-credentials]')){closeRepoDrawer();gotoCredential('gitHttpCredentials');return}
+    if(e.target.closest('[data-repo-identity-yunxiao]'))toast('云效绑定入口将在连接器配置中提供；当前不会自动同步','warn');
+  });
   $('#repoDrawerDefault').onclick=()=>setRepoDrawerSwitch(!$('#repoDrawerDefault').classList.contains('on'));
   $$('[data-repo-drawer-close]').forEach(b=>b.onclick=closeRepoDrawer);
   $('#repoDrawerScrim').onclick=closeRepoDrawer;
