@@ -59,11 +59,17 @@ func (h *usersHandlers) gitHTTPCredentials(c *gin.Context) {
 			respondGitHTTPCredentialError(c, err)
 			return
 		}
+		if cred.Host == "github.com" {
+			// The saved token changed, so the per-repository permission probe
+			// recorded by an earlier save is stale.
+			h.resetGitHubRepositoryAccess(id)
+		}
 	case http.MethodDelete:
 		if err := h.repo.DeleteGitHTTPCredential(id, c.Param("credID")); err != nil {
 			respondGitHTTPCredentialError(c, err)
 			return
 		}
+		h.resetGitHubRepositoryAccess(id)
 	}
 	creds, err := h.repo.GitHTTPCredentials(id)
 	if err != nil {
@@ -72,6 +78,28 @@ func (h *usersHandlers) gitHTTPCredentials(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, creds)
+}
+
+// resetGitHubRepositoryAccess drops the stored permission result for every
+// repository the user owns, so a replaced token is not judged by the old one.
+// The next repository save probes again; reads stay local.
+func (h *usersHandlers) resetGitHubRepositoryAccess(userID int64) {
+	owned := map[string]bool{}
+	for _, project := range h.repo.Projects() {
+		if project.OwnerID == userID {
+			owned[project.ID] = true
+		}
+	}
+	if len(owned) == 0 {
+		return
+	}
+	for _, repository := range h.repo.Repositories() {
+		if !owned[repository.ProjectID] || repository.GitHubAPIAccess == "" {
+			continue
+		}
+		repository.GitHubAPIAccess = ""
+		_ = h.repo.PutRepository(repository)
+	}
 }
 
 func (h *usersHandlers) gitHTTPCredentialOwner(c *gin.Context) (int64, bool) {

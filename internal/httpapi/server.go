@@ -837,8 +837,9 @@ func (s *Server) bootstrap(c *gin.Context) {
 	var syncConfig domain.SyncConfig
 	var scheduleJobs []domain.ScheduleJob
 	var users []domain.User
+	var githubOwners map[int64]bool
 	var load stdsync.WaitGroup
-	load.Add(12)
+	load.Add(13)
 	go func() { defer load.Done(); projects = s.repo.Projects() }()
 	go func() { defer load.Done(); repositories = s.repo.Repositories() }()
 	go func() { defer load.Done(); agents = s.repo.Agents() }()
@@ -854,6 +855,7 @@ func (s *Server) bootstrap(c *gin.Context) {
 		scheduleJobs = s.schedule.visibleScheduleJobs(c.Request, s.repo.ScheduleJobs())
 	}()
 	go func() { defer load.Done(); users = s.repo.Users() }()
+	go func() { defer load.Done(); githubOwners = s.repo.GitHTTPHostUsers("github.com") }()
 	load.Wait()
 	businessDomains, err := s.repo.BusinessDomains()
 	if err != nil {
@@ -899,7 +901,7 @@ func (s *Server) bootstrap(c *gin.Context) {
 		sponsoredModel = sharedModels[0]
 	}
 	c.JSON(200, map[string]any{
-		"businessDomains": businessDomains, "projects": domain.PublicProjects(projects), "repositories": publicRepositoryViewsWithOwners(s.repo, repositories, func(projectID string) int64 { return owners[projectID] }),
+		"businessDomains": businessDomains, "projects": domain.PublicProjects(projects), "repositories": publicRepositorySummaries(repositories, owners, githubOwners),
 		"agents": catalogAgents(agents), "rules": rules, "skills": skills, "mcpServers": mcpServers,
 		"executors": executors, "sandboxes": sandboxes,
 		"workflows": workflows, "syncConfig": syncConfig, "scheduleJobs": scheduleJobs, "schedulerEnabled": schedulerEnabled(),

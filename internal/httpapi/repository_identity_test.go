@@ -41,6 +41,7 @@ func TestRepositorySaveKeepsSSHCloneAndReportsHostingCapabilities(t *testing.T) 
 
 	// The credential is the project owner's GitHub API credential, independent
 	// of the SSH key used for clone and push.
+	stubGitHubHTTP(t, http.StatusOK, false)
 	if err := f.s.SaveGitHTTPCredential(f.user.ID, "", domain.GitHTTPCredentialSecret{
 		GitHTTPCredential: domain.GitHTTPCredential{Name: "GitHub", Host: "github.com", Platform: domain.GitPlatformGitHub},
 		Token:             "ghp_test_only",
@@ -96,6 +97,96 @@ func TestRepositorySaveKeepsSSHCloneAndReportsHostingCapabilities(t *testing.T) 
 	}
 	if unknown.Identity.Provider != "" || unknown.Identity.Host != "gitlab.com" || unknown.Identity.IssueSync.State != domain.CapabilityUnsupported {
 		t.Fatalf("unknown SSH identity = %+v", unknown.Identity)
+	}
+}
+
+// TestLegacyGitHubRowSaveKeepsSyncCapability writes a row in the old shape:
+// provider=github, github:owner/repo, a root clone URL and a /tree/main web
+// URL. It must stay GitHub-capable instead of dropping to manual.
+func TestLegacyGitHubRowSaveKeepsSyncCapability(t *testing.T) {
+	f := cvBNewHTTPFixture(t)
+	view := saveRepositoryView(t, f, map[string]any{
+		"projectId":         "platform",
+		"provider":          "github",
+		"gongfengProjectId": "github:Example/Repo",
+		"cloneUrl":          "https://github.com/example/repo",
+		"webUrl":            "https://github.com/example/repo/tree/main",
+		"defaultBranch":     "main",
+	})
+	if view.Identity.Provider != domain.HostingProviderGitHub || view.Identity.Path != "Example/Repo" {
+		t.Fatalf("legacy row identity = %+v", view.Identity)
+	}
+	if view.Identity.IssueSync.State != domain.CapabilityNeedsCredentials {
+		t.Fatalf("legacy row capability = %+v; want a GitHub credential state, not manual", view.Identity)
+	}
+	stored, ok := f.s.Repository(view.ID)
+	if !ok {
+		t.Fatal("legacy row was not stored")
+	}
+	if project, ok := domain.RepositoryTrackerProject(stored); !ok || project != "github:Example/Repo" {
+		t.Fatalf("tracker project = %q, %v", project, ok)
+	}
+}
+
+// TestBootstrapKeepsRepositoryIdentityOffTheRenderPath pins the compact
+// bootstrap shape: one tracker state and reason per repository, no host, path
+// or web URL, and no internal probe field.
+func TestBootstrapKeepsRepositoryIdentityOffTheRenderPath(t *testing.T) {
+	f := cvBNewHTTPFixture(t)
+	stubGitHubHTTP(t, http.StatusOK, false)
+	if err := f.s.SaveGitHTTPCredential(f.user.ID, "", domain.GitHTTPCredentialSecret{
+		GitHTTPCredential: domain.GitHTTPCredential{Name: "GitHub", Host: "github.com", Platform: domain.GitPlatformGitHub},
+		Token:             "ghp_bootstrap_only",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saved := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "git@github.com:example/bootstrap.git",
+	})
+
+	rec := cvBRequest(t, f, http.MethodGet, "/api/bootstrap", nil, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bootstrap = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Repositories []map[string]any `json:"repositories"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, repository := range body.Repositories {
+		if repository["id"] != saved.ID {
+			continue
+		}
+		found = true
+		if _, ok := repository["identity"]; ok {
+			t.Fatalf("bootstrap leaked the full identity: %v", repository)
+		}
+		if _, ok := repository["githubApiAccess"]; ok {
+			t.Fatalf("bootstrap leaked the internal probe field: %v", repository)
+		}
+		capability, ok := repository["capability"].(map[string]any)
+		if !ok {
+			t.Fatalf("bootstrap repository capability = %v", repository["capability"])
+		}
+		if capability["state"] != "available" || capability["provider"] != "github" {
+			t.Fatalf("compact capability = %v", capability)
+		}
+		for _, key := range []string{"host", "path", "webUrl", "issueSync", "pullRequests"} {
+			if _, ok := capability[key]; ok {
+				t.Fatalf("compact capability carries %q: %v", key, capability)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("saved repository missing from bootstrap: %s", rec.Body.String())
+	}
+
+	list := cvBRequest(t, f, http.MethodGet, "/api/repositories", nil, true)
+	if strings.Contains(list.Body.String(), "identity") || strings.Contains(list.Body.String(), "capability") {
+		t.Fatalf("repository list must stay lean: %s", list.Body.String())
 	}
 }
 

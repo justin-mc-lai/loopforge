@@ -322,10 +322,16 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 }
 
 func (h *catalogHandlers) saveRepository(c *gin.Context, v domain.Repository) {
-	if _, ok := h.repo.Project(v.ProjectID); !ok {
+	project, ok := h.repo.Project(v.ProjectID)
+	if !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "project not found"})
 		return
 	}
+	// Permission is a property of the token and this repository, not of the
+	// credential list. Probe once here and store the result; every read stays
+	// local. A request body cannot choose the stored probe result.
+	v.GitHubAPIAccess = ""
+	v.GitHubAPIAccess = h.probeRepositoryGitHubAccess(c.Request.Context(), project, domain.ResolveRepositoryIdentity(v, repositoryIdentityOptions(h.repo, v.ProjectID)))
 	if err := h.repo.PutRepository(v); err != nil {
 		respond(c, err)
 		return
