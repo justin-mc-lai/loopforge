@@ -330,6 +330,35 @@ type issueCommentRow struct {
 
 func (issueCommentRow) TableName() string { return "issue_comments" }
 
+// issueSourceLinkRow is the stable external identity of one issue. The unique
+// key is provider + organization + space + work item type + external ID and
+// deliberately excludes the target repository.
+type issueSourceLinkRow struct {
+	IssueID      string `gorm:"column:issue_id;primaryKey;size:64"`
+	Provider     string `gorm:"column:provider;not null;size:32;uniqueIndex:uq_issue_source_links_key,priority:1"`
+	Organization string `gorm:"column:organization;not null;default:'';size:128;uniqueIndex:uq_issue_source_links_key,priority:2"`
+	Space        string `gorm:"column:space;not null;default:'';size:128;uniqueIndex:uq_issue_source_links_key,priority:3"`
+	WorkItemType string `gorm:"column:work_item_type;not null;size:32;uniqueIndex:uq_issue_source_links_key,priority:4"`
+	// ExternalID keeps its case. MySQL compares utf8mb4_unicode_ci columns
+	// case-insensitively, which would merge "AbC" and "abc" under the unique
+	// key, so this column carries a binary collation.
+	ExternalID string     `gorm:"column:external_id;not null;size:191;collate:utf8mb4_bin;uniqueIndex:uq_issue_source_links_key,priority:5"`
+	Created    *time.Time `gorm:"column:created_at"`
+	Updated    *time.Time `gorm:"column:updated_at"`
+}
+
+func (issueSourceLinkRow) TableName() string { return "issue_source_links" }
+
+// issueSourceSnapshotRow keeps the connector-owned snapshot out of the issue
+// payload so list reads stay lean. Detail reads attach it from this table.
+type issueSourceSnapshotRow struct {
+	IssueID string     `gorm:"column:issue_id;primaryKey;size:64"`
+	Payload []byte     `gorm:"column:payload;type:json"`
+	Updated *time.Time `gorm:"column:updated_at"`
+}
+
+func (issueSourceSnapshotRow) TableName() string { return "issue_source_snapshots" }
+
 type taskRow struct {
 	ID      string     `gorm:"column:id;primaryKey;size:64"`
 	IssueID string     `gorm:"column:issue_id;index:idx_tasks_issue;size:64"`
@@ -892,7 +921,7 @@ func allModels() []any {
 		agentRow{}, ruleRow{}, skillRow{}, skillFileRow{}, mcpServerRow{}, mcpFileRow{}, executorRow{},
 		sandboxRow{},
 		workflowRow{}, syncConfigRow{}, scheduleJobRow{}, scheduleJobExecutionRow{}, scheduleJobExecutionStatRow{}, sharedScheduleVersionRow{},
-		issueRow{}, issueCommentRow{}, issueImageRow{}, taskRow{},
+		issueRow{}, issueCommentRow{}, issueImageRow{}, issueSourceLinkRow{}, issueSourceSnapshotRow{}, taskRow{},
 		runAdmissionLockRow{}, runRow{}, runNodeRow{}, runEventRow{}, runTelemetryRow{}, runLogRow{}, runArtifactRow{}, runArtifactBlobRow{}, runArtifactBlobChunk{}, runEvalRow{},
 		runPreviewRow{}, previewSessionRow{}, previewBlobRow{}, WorkspaceCheckpoint{}, workspaceCheckpointChunk{},
 		mrDeliveryStateRow{}, definitionRevisionRow{},

@@ -7,16 +7,18 @@ import (
 )
 
 type Issue struct {
-	ID             string `json:"id"`
-	ProjectID      string `json:"projectId"`
-	Number         int    `json:"number"`
-	Title          string `json:"title"`
-	Description    string `json:"description"`
-	Status         string `json:"status"`                // backlog, todo, in_progress, in_review, done, closed, blocked, cancelled
-	CloseSource    string `json:"closeSource,omitempty"` // manual, external; empty on older manually closed issues
-	Priority       string `json:"priority"`
-	AssigneeType   string `json:"assigneeType,omitempty"` // member, agent
-	AssigneeID     string `json:"assigneeId,omitempty"`
+	ID           string `json:"id"`
+	ProjectID    string `json:"projectId"`
+	Number       int    `json:"number"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	Status       string `json:"status"`                // backlog, todo, in_progress, in_review, done, closed, blocked, cancelled
+	CloseSource  string `json:"closeSource,omitempty"` // manual, external; empty on older manually closed issues
+	Priority     string `json:"priority"`
+	AssigneeType string `json:"assigneeType,omitempty"` // member, agent
+	AssigneeID   string `json:"assigneeId,omitempty"`
+	// AssigneeUserID is the platform execution owner (跟进人), never the
+	// external source assignee. Source people live in SourceSnapshot.People.
 	AssigneeUserID int64  `json:"assigneeUserId,omitempty"`
 	WorkflowID     string `json:"workflowId,omitempty"`
 	// PlaybookID is which named project combo this requirement uses.
@@ -52,6 +54,10 @@ type Issue struct {
 	Kind              string                  `json:"kind,omitempty"` // requirement, issue
 	Clarification     ClarificationAssessment `json:"clarification"`
 	Source            string                  `json:"source,omitempty"` // local, gongfeng, tapd
+	// SourceSnapshot is the connector-owned view of the external item. It is
+	// additive: nil means this platform issue has no source snapshot, which is
+	// the normal state for locally created requirements.
+	SourceSnapshot *IssueSourceSnapshot `json:"sourceSnapshot,omitempty"`
 	// TapdID is an optional metrics-only link for a platform-created requirement.
 	// It does not create a tracker binding or authorize TAPD write-back.
 	TapdID      string       `json:"tapdId,omitempty"`

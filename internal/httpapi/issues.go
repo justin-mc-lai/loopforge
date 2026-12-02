@@ -152,7 +152,9 @@ func (h issuesHandlers) issues(c *gin.Context) {
 	r := c.Request
 	if r.Method == http.MethodGet {
 		h.tasks.syncTasks()
-		items := filterIssues(h.repo.Issues(), issueListQuery{
+		includeSnapshot := issueListIncludesSourceSnapshot(c)
+		loaded := h.repo.Issues()
+		items := filterIssues(loaded, issueListQuery{
 			ProjectID: strings.TrimSpace(c.Query("projectId")),
 			Status:    strings.TrimSpace(c.Query("status")),
 			Source:    strings.TrimSpace(c.Query("source")),
@@ -168,11 +170,38 @@ func (h issuesHandlers) issues(c *gin.Context) {
 			}
 			items = visible
 		}
+		// Load snapshots only for the rows this response returns, never for the
+		// whole table. A decode failure is a 500, not a silently lean row.
+		attachSnapshots := func(issues []domain.Issue) ([]domain.Issue, error) {
+			if !includeSnapshot || len(issues) == 0 {
+				return issues, nil
+			}
+			ids := make([]string, 0, len(issues))
+			for _, item := range issues {
+				ids = append(ids, item.ID)
+			}
+			snapshots, err := h.repo.SourceSnapshotsFor(ids)
+			if err != nil {
+				return nil, err
+			}
+			for i := range issues {
+				issues[i].SourceSnapshot = snapshots[issues[i].ID]
+			}
+			return issues, nil
+		}
 		if _, ok := c.GetQuery("limit"); !ok {
+			items, err := attachSnapshots(items)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, map[string]string{"error": "读取来源快照失败: " + err.Error()})
+				return
+			}
 			views, err := h.issueDeletionViews(items)
 			if err != nil {
 				respond(c, err)
 				return
+			}
+			if !includeSnapshot {
+				issueViewsWithoutSourceSnapshots(views)
 			}
 			c.JSON(200, views)
 			return
@@ -208,10 +237,18 @@ func (h issuesHandlers) issues(c *gin.Context) {
 		if page == nil {
 			page = []domain.Issue{}
 		}
+		page, err = attachSnapshots(page)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, map[string]string{"error": "读取来源快照失败: " + err.Error()})
+			return
+		}
 		views, err := h.issueDeletionViews(page)
 		if err != nil {
 			respond(c, err)
 			return
+		}
+		if !includeSnapshot {
+			issueViewsWithoutSourceSnapshots(views)
 		}
 		c.JSON(200, issueListPage{Items: views, Total: total, Offset: offset, Limit: limit, HasMore: end < total})
 		return
@@ -228,6 +265,12 @@ func (h issuesHandlers) issues(c *gin.Context) {
 		v := req.Issue
 		branchesProvided := v.RepositoryBranches != nil
 		existing, found := h.repo.Issue(v.ID)
+		// Source snapshots are connector-owned. A client edit preserves the
+		// stored snapshot and can never forge source data.
+		v.SourceSnapshot = nil
+		if found {
+			v.SourceSnapshot = existing.SourceSnapshot
+		}
 		// Only a conversation workspace records which conversation created a
 		// requirement, and deleting that conversation may delete the
 		// requirement with it, so a client cannot set or move it.

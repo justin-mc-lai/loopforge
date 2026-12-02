@@ -14,6 +14,17 @@ import (
 )
 
 func (h issuesHandlers) issueDetail(c *gin.Context, issue domain.Issue) {
+	// Issue() already attached a valid snapshot. Only when it did not, ask the
+	// strict read: a corrupt snapshot row is a server error, not a 200 that
+	// quietly looks like an issue without a source.
+	if issue.SourceSnapshot == nil {
+		snapshot, err := h.repo.SourceSnapshotStrict(issue.ID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, map[string]string{"error": "读取来源快照失败: " + err.Error()})
+			return
+		}
+		issue.SourceSnapshot = snapshot
+	}
 	views, err := h.issueDeletionViews([]domain.Issue{issue})
 	if err != nil {
 		respond(c, err)
@@ -24,7 +35,11 @@ func (h issuesHandlers) issueDetail(c *gin.Context, issue domain.Issue) {
 		respond(c, err)
 		return
 	}
-	c.JSON(200, map[string]any{"issue": views[0], "comments": h.repo.Comments(issue.ID), "images": images})
+	response := map[string]any{"issue": views[0], "comments": h.repo.Comments(issue.ID), "images": images}
+	if link, ok := h.repo.IssueSourceLink(issue.ID); ok {
+		response["sourceLink"] = link
+	}
+	c.JSON(200, response)
 }
 
 func (h issuesHandlers) addIssueComment(c *gin.Context, issue domain.Issue) {
