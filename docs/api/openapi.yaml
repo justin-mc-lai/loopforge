@@ -2528,6 +2528,113 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/issues/{issueId}/spec-binding:
+    parameters:
+      - $ref: "#/components/parameters/IssueId"
+    get:
+      tags: [Issues]
+      operationId: getIssueSpecBinding
+      summary: Read an issue's OpenSpec binding and re-inspect its change
+      responses:
+        "200":
+          description: Binding (null when unbound) plus the current inspection
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  binding:
+                    $ref: "#/components/schemas/SpecBinding"
+                  inspection:
+                    type: object
+                    properties:
+                      changeName: {type: string}
+                      changePath: {type: string}
+                      changeHash: {type: string}
+                      baseCommit: {type: string}
+                      fileHashes: {type: object, additionalProperties: {type: string}}
+                      validation:
+                        $ref: "#/components/schemas/SpecValidation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Validation findings blocked the inspection
+    post:
+      tags: [Issues]
+      operationId: bindIssueSpecChange
+      summary: Bind (but do not confirm) an OpenSpec change to an issue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changeName]
+              properties:
+                changeName: {type: string}
+                repositoryId: {type: string}
+      responses:
+        "200":
+          description: Inspection result and the stored unconfirmed binding
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  binding:
+                    $ref: "#/components/schemas/SpecBinding"
+                  inspection:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: OpenSpec change not found
+        "409":
+          description: Validation failed; blocked and findings are returned
+    delete:
+      tags: [Issues]
+      operationId: unbindIssueSpecChange
+      summary: Remove the OpenSpec binding from an issue
+      responses:
+        "200":
+          description: Binding removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/issues/{issueId}/spec-binding/confirm:
+    parameters:
+      - $ref: "#/components/parameters/IssueId"
+    post:
+      tags: [Issues]
+      operationId: confirmIssueSpecBinding
+      summary: Re-inspect and confirm the current OpenSpec change hash
+      responses:
+        "200":
+          description: Confirmed binding with the frozen hash
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  binding:
+                    $ref: "#/components/schemas/SpecBinding"
+                  inspection:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: OpenSpec change not found
+        "409":
+          description: Validation failed; blocked and findings are returned
   /api/chat-clarify:
     post:
       tags: [Issues]
@@ -5852,6 +5959,8 @@ components:
           enum: [requirement, issue]
         clarification:
           $ref: "#/components/schemas/ClarificationAssessment"
+        specBinding:
+          $ref: "#/components/schemas/SpecBinding"
         source:
           type: string
           enum: [local, gongfeng, tapd]
@@ -5865,6 +5974,40 @@ components:
           type: string
           format: date-time
           readOnly: true
+    SpecBinding:
+      type: object
+      description: OpenSpec change pinned to an issue; stored inside the issue payload. A non-empty confirmedAt with no invalidatedAt is a confirmed binding; dispatch is blocked after invalidation or a file-hash change.
+      properties:
+        provider: {type: string, example: openspec}
+        repositoryId: {type: string}
+        changeName: {type: string}
+        changePath: {type: string}
+        baseCommit: {type: string}
+        fileHashes:
+          type: object
+          additionalProperties: {type: string}
+          description: Relative file path to SHA-256 of file bytes, including hidden files such as .openspec.yaml.
+        changeHash:
+          type: string
+          description: Canonical SHA-256 over sorted relative paths and file hashes.
+        confirmedBy: {type: integer, format: int64}
+        confirmedAt: {type: string, format: date-time}
+        invalidatedAt: {type: string, format: date-time}
+        invalidReason: {type: string, enum: [spec_changed]}
+    SpecValidationFinding:
+      type: object
+      properties:
+        severity: {type: string, enum: [error, warning]}
+        message: {type: string}
+    SpecValidation:
+      type: object
+      properties:
+        valid: {type: boolean}
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpecValidationFinding"
+        output: {type: string}
     ClarificationAssessment:
       type: object
       description: Optional AI clarification state. It carries no score and never gates LOOP dispatch.

@@ -12,6 +12,7 @@ import (
 
 	"agentflow/internal/domain"
 	"agentflow/internal/repo"
+	"agentflow/internal/runtime"
 )
 
 type dispatchRequest struct {
@@ -43,6 +44,9 @@ func dispatchIssue(d *deps, req dispatchRequest) (domain.Task, error) {
 		return domain.Task{}, HTTPError{http.StatusNotFound, "issue not found"}
 	}
 	if reason := issue.ExecutionBlockedReason(); reason != "" {
+		return domain.Task{}, HTTPError{http.StatusConflict, reason}
+	}
+	if reason := specBindingBlockReason(issue.SpecBinding); reason != "" {
 		return domain.Task{}, HTTPError{http.StatusConflict, reason}
 	}
 	responsible, err := d.repo.ResponsibleUser(issue)
@@ -235,6 +239,9 @@ func dispatchIssue(d *deps, req dispatchRequest) (domain.Task, error) {
 		ProjectID: issue.ProjectID, IssueID: issue.ID, TAPDID: tapdID, ResponsibleUserID: runUserID, IssueNumber: issue.Number,
 		TaskID: taskID, ScheduleJobID: strings.TrimSpace(req.ScheduleJobID), WorkspaceRunID: req.WorkspaceRunID,
 	}
+	if issue.SpecBinding != nil {
+		exec.SpecBindingHash = issue.SpecBinding.ChangeHash
+	}
 	origin := req.ChatOrigin
 	if origin != nil && origin.ProjectID == issue.ProjectID {
 		origin.IssueID, origin.RunID = issue.ID, ""
@@ -296,6 +303,33 @@ func dispatchIssue(d *deps, req dispatchRequest) (domain.Task, error) {
 	}
 	stored, _ = d.repo.Task(task.ID)
 	return stored, nil
+}
+
+// specBindingBlockReason rejects a dispatch when an existing OpenSpec binding
+// was invalidated or its files no longer match the confirmed hash. A missing
+// binding is allowed so legacy requirements keep working.
+func specBindingBlockReason(binding *domain.SpecBinding) string {
+	if binding == nil {
+		return ""
+	}
+	if binding.Invalidated() {
+		reason := strings.TrimSpace(binding.InvalidReason)
+		if reason == "" {
+			reason = domain.InvalidReasonSpecChanged
+		}
+		return "OpenSpec 绑定已失效（" + reason + "），请重新确认绑定后再触发 LOOP"
+	}
+	if binding.ChangeHash == "" {
+		return ""
+	}
+	current, err := runtime.ChangeHash(binding.ChangePath)
+	if err != nil {
+		return "OpenSpec change 文件无法读取，请重新确认绑定后再触发 LOOP"
+	}
+	if binding.IsStale(current) {
+		return "OpenSpec change 已变更，请重新确认绑定后再触发 LOOP"
+	}
+	return ""
 }
 
 func primaryTaskID(issueID, workflowID string) string {

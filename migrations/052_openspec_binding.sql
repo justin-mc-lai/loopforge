@@ -1,0 +1,13 @@
+-- 052_openspec_binding.sql
+--
+-- Intentional no-op (PR09-min).
+--
+-- The OpenSpec binding is stored inline in issues.payload as
+-- `specBinding` on the domain.Issue JSON payload. It therefore rides on the
+-- existing issues table and needs no new table, column, index, or seed row:
+-- gorm AutoMigrate in repo.Open() only adds missing schema for existing
+-- columns, and payload fields are plain JSON, not DDL.
+--
+-- This file is kept so the numbered migration sequence matches the design
+-- document. Do not add DDL here; a future release that changes ownership of
+-- the binding state should introduce its own numbered migration instead.
