@@ -371,19 +371,40 @@ func canonicalCapabilityPath(name string) (string, error) {
 	return clean, nil
 }
 
-// validateCapabilityPathTree rejects an entry that is also the directory of
-// another entry. Importing both would build a manifest the materializer cannot
-// write: one path is a file, the other needs it to be a directory.
-func validateCapabilityPathTree(paths []string) error {
+// capabilityPathTreeCollisions maps every path involved in a file/directory
+// collision to one path it collides with. Import rejects the tree, and Verify
+// uses the same check so a tampered manifest cannot report OK for a tree the
+// materializer refuses to write.
+func capabilityPathTreeCollisions(paths []string) map[string]string {
 	present := make(map[string]bool, len(paths))
 	for _, p := range paths {
 		present[p] = true
 	}
+	out := make(map[string]string)
 	for _, p := range paths {
 		for dir := path.Dir(p); dir != "." && dir != "/"; dir = path.Dir(dir) {
 			if present[dir] {
-				return fmt.Errorf("能力包路径 %q 是条目，不能同时作为 %q 的目录", dir, p)
+				out[dir] = p
+				out[p] = dir
 			}
+		}
+	}
+	return out
+}
+
+// validateCapabilityPathTree rejects an entry that is also the directory of
+// another entry. Importing both would build a manifest the materializer cannot
+// write: one path is a file, the other needs it to be a directory.
+func validateCapabilityPathTree(paths []string) error {
+	collisions := capabilityPathTreeCollisions(paths)
+	if len(collisions) == 0 {
+		return nil
+	}
+	sorted := append([]string(nil), paths...)
+	sort.Strings(sorted)
+	for _, p := range sorted {
+		if other, ok := collisions[p]; ok {
+			return fmt.Errorf("能力包路径 %q 与 %q 不能同时作为条目与目录", p, other)
 		}
 	}
 	return nil
@@ -755,6 +776,11 @@ func VerifyCapabilityPackage(version CapabilityPackageVersion, files map[string]
 		CheckedAt:    time.Now().UTC(),
 	}
 	report.ManifestMatch = strings.EqualFold(report.ComputedHash, version.ManifestHash)
+	entryPaths := make([]string, 0, len(version.Entries))
+	for _, entry := range version.Entries {
+		entryPaths = append(entryPaths, entry.Path)
+	}
+	collisions := capabilityPathTreeCollisions(entryPaths)
 	seen := make(map[string]bool, len(files))
 	for _, entry := range version.Entries {
 		check := CapabilityEntryCheck{
@@ -766,6 +792,10 @@ func VerifyCapabilityPackage(version CapabilityPackageVersion, files map[string]
 			ExpectedMode:   entry.UnixMode,
 		}
 		check.PathOK = ValidateCapabilityPackagePath(entry.Path) == nil
+		if other, ok := collisions[entry.Path]; ok {
+			check.PathOK = false
+			check.Reason = joinCapabilityReason(check.Reason, fmt.Sprintf("与条目 %q 构成文件与目录冲突", other))
+		}
 		linkOK := true
 		if entry.SymlinkTarget != "" {
 			if err := ValidateCapabilitySymlinkTarget(entry.Path, entry.SymlinkTarget); err != nil {

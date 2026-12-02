@@ -394,6 +394,37 @@ func TestVerifyCapabilityPackageRejectsTamperedManifestPath(t *testing.T) {
 	}
 }
 
+// A tampered manifest must not report OK for a tree the materializer cannot
+// write: one entry is a file, another needs it to be a directory.
+func TestVerifyCapabilityPackageRejectsFileDirectoryCollision(t *testing.T) {
+	body := []byte("# A")
+	sum := sha256.Sum256(body)
+	entry := func(p string) CapabilityPackageEntry {
+		return CapabilityPackageEntry{
+			Path: p, Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:]),
+			UnixMode: 0o644, Kind: CapabilityKindSkill, Effect: CapabilityEffectNone, Status: CapabilityStatusSupported,
+		}
+	}
+	version := CapabilityPackageVersion{
+		PackageID: "pkg", Version: 1,
+		Entries: []CapabilityPackageEntry{entry("skills/a"), entry("skills/a/b")},
+	}
+	version.ManifestHash = CapabilityManifestHash(version.Entries)
+	files := map[string]CapabilityPackageFile{
+		"skills/a":   {Content: body, Mode: 0o644},
+		"skills/a/b": {Content: body, Mode: 0o644},
+	}
+	report := VerifyCapabilityPackage(version, files)
+	if report.OK || report.Mismatched != 2 {
+		t.Fatalf("file/directory collision accepted: %+v", report)
+	}
+	for _, check := range report.Entries {
+		if check.PathOK || !strings.Contains(check.Reason, "冲突") {
+			t.Fatalf("%s collision not reported: %+v", check.Path, check)
+		}
+	}
+}
+
 func TestCapabilityPackageEntryCounts(t *testing.T) {
 	in := capabilityTestImport(map[string]CapabilityPackageUpload{
 		"skills/a/SKILL.md": {Content: "a"},
