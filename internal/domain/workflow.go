@@ -55,8 +55,12 @@ type WorkflowNode struct {
 	// MetricStage explicitly assigns this node's execution time to a Loop phase.
 	// Empty means a legacy workflow without a classification; "none" opts out.
 	MetricStage string `json:"metricStage,omitempty"` // clarification, development, testing, none
-	AgentID     string `json:"agentId,omitempty"`
-	ExecutorID  string `json:"executorId,omitempty"`
+	// IndependentOf names the node whose agent must differ from this reviewer.
+	// The engine rejects a run whose declared reviewer shares all three of
+	// agent, executor and model with the reviewed node.
+	IndependentOf string `json:"independentOf,omitempty"`
+	AgentID       string `json:"agentId,omitempty"`
+	ExecutorID    string `json:"executorId,omitempty"`
 	// SOPWorkflowID is the referenced workflow when Type is "sop".
 	SOPWorkflowID string `json:"sopWorkflowId,omitempty"`
 	// RunOnWorkspaceRebuild replays this script when restoring an already-used environment.
@@ -188,9 +192,16 @@ type WorkflowDefinition struct {
 	MetricCategory string `json:"metricCategory,omitempty"`
 	// SOPLane 是受控的角色链标签（产品/前端/后端/修复），一条需求上可并列多条。
 	// 和 MetricCategory 正交：category 回答「需求还是 Bug」，lane 回答「哪条角色链」。
-	SOPLane      string                `json:"sopLane,omitempty"`
-	Generic      bool                  `json:"generic,omitempty"`
-	Requirements []WorkflowRequirement `json:"requirements,omitempty"`
+	SOPLane string `json:"sopLane,omitempty"`
+	// DeliveryTier declares the preset risk tier of this template.
+	DeliveryTier DeliveryTier `json:"deliveryTier,omitempty"`
+	// PresetRelease and PresetVersion pin a preset template to a released set
+	// of stage contracts. They use plain payload fields so this branch does not
+	// depend on a release type from another change.
+	PresetRelease string                `json:"presetRelease,omitempty"`
+	PresetVersion int                   `json:"presetVersion,omitempty"`
+	Generic       bool                  `json:"generic,omitempty"`
+	Requirements  []WorkflowRequirement `json:"requirements,omitempty"`
 	// SandboxSnapshot is populated only on Run.WorkflowSnapshot. It freezes
 	// the resolved profile plus Dockerfile/environment payload so retries can
 	// reconstruct the original environment after catalog definitions change.

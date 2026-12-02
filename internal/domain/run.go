@@ -181,10 +181,13 @@ type NodeRun struct {
 	ToolCalls       int             `json:"toolCalls"`
 	GateResult      *GateResult     `json:"gateResult,omitempty"`
 	RouteDecision   *RouteDecision  `json:"routeDecision,omitempty"`
-	SkipReason      string          `json:"skipReason,omitempty"`
-	ChildRunID      string          `json:"childRunId,omitempty"`
-	StartedAt       time.Time       `json:"startedAt,omitzero"`
-	FinishedAt      time.Time       `json:"finishedAt,omitzero"`
+	// ReviewIndependence freezes the start-time check that the reviewer role
+	// differs from the node it reviews.
+	ReviewIndependence *ReviewIndependenceResult `json:"reviewIndependence,omitempty"`
+	SkipReason         string                    `json:"skipReason,omitempty"`
+	ChildRunID         string                    `json:"childRunId,omitempty"`
+	StartedAt          time.Time                 `json:"startedAt,omitzero"`
+	FinishedAt         time.Time                 `json:"finishedAt,omitzero"`
 
 	// LegacyRoutingReplay marks an explicit replay of an already attempted
 	// artifact router whose original role configuration was not recorded.
@@ -194,6 +197,18 @@ type NodeRun struct {
 	// Usage until a session result replaces it with authoritative totals.
 	UsageStreamCursors map[string]TokenUsage `json:"usageStreamCursors,omitempty"`
 	UsagePending       map[string]TokenUsage `json:"usagePending,omitempty"`
+}
+
+// ReviewIndependenceResult is the frozen evidence that a declared reviewer is
+// not the same role, executor or model as the node it reviews.
+type ReviewIndependenceResult struct {
+	IndependentOf  string `json:"independentOf"`
+	ReviewedNodeID string `json:"reviewedNodeId"`
+	AgentID        string `json:"agentId"`
+	ExecutorID     string `json:"executorId"`
+	Model          string `json:"model"`
+	Distinct       bool   `json:"distinct"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 // Question is what the node asks a human to supply: the actionRequired of
