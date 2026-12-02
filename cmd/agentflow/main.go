@@ -97,6 +97,8 @@ func main() {
 	cliTimeout := flag.Duration("cli-timeout", 80*time.Minute, "total managed CLI operation timeout")
 	browserImage := flag.Bool("browser-image", false, "build or pull the agent browser sidecar image, print its name and exit")
 	credentialAction := flag.String("credential-action", "", "Bot credential administration: status or reencrypt; exits without starting services")
+	presetAction := flag.String("preset-action", "", "preset release administration: status or import; exits without starting services")
+	presetRelease := flag.String("preset-release", "v1", "preset release name, directory, or manifest.json path for -preset-action import")
 	flag.Parse()
 	loadDotEnv()
 	if *browserImage {
@@ -109,7 +111,7 @@ func main() {
 		fmt.Println(image)
 		return
 	}
-	if os.Getenv("AGENTFLOW_SESSION_SECRET") == "" && *cliAction == "" && *credentialAction == "" {
+	if os.Getenv("AGENTFLOW_SESSION_SECRET") == "" && *cliAction == "" && *credentialAction == "" && *presetAction == "" {
 		log.Fatal("AGENTFLOW_SESSION_SECRET is required; generate with openssl rand -hex 32")
 	}
 	if os.Getenv("AGENTFLOW_AUTH_REQUIRED") == "" {
@@ -122,6 +124,21 @@ func main() {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		err := runCLI(ctx, *cliAction, *cliProvider, *cliTimeout, os.Stdout)
 		stop()
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *presetAction != "" {
+		if flag.NArg() != 0 {
+			log.Fatal("preset administration does not accept positional arguments")
+		}
+		s, err := repo.Open(strings.TrimSpace(*mysqlDSN))
+		if err != nil {
+			log.Fatal(err)
+		}
+		err = runPresetAction(s, *presetAction, *presetRelease, os.Stdout)
+		s.Close()
 		if err != nil {
 			log.Fatal(err)
 		}

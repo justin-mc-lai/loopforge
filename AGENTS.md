@@ -14,6 +14,8 @@ Preserve the platform architecture; keep deployment-specific adapters isolated. 
 | 领域 Repo | 拥有 |
 |---|---|
 | `CatalogRepo` | agents/rules/skills/MCP servers/executors/sandboxes（docker 内嵌 Dockerfile，native 只有环境变量）/workflows/repositories/sync config/schedule jobs/definition revisions/generic templates |
+| `CapabilityPackagesRepo` | capability packages、不可变版本与逐文件载荷 |
+| `PresetReleaseRepo` | 显式导入的版本化 preset release：release 版本、manifest 哈希、能力包版本引用 |
 | `ProjectsRepo` | projects、project members |
 | `IssuesRepo` | issues、issue comments |
 | `TasksRepo` | tasks（跨实例幂等记录） |

@@ -114,6 +114,16 @@ func (r *CapabilityPackagesRepo) CapabilityPackage(id string) (domain.Capability
 // metadata (name, source, license) may be refreshed; the disabled flag stays
 // with the package so a re-import never silently re-enables it.
 func (r *CapabilityPackagesRepo) ImportCapabilityPackage(pkg domain.CapabilityPackage, version domain.CapabilityPackageVersion, files map[string]domain.CapabilityPackageFile) error {
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		return importCapabilityPackageTx(tx, pkg, version, files)
+	})
+}
+
+// importCapabilityPackageTx is the insert-only writer shared by the direct
+// import path and the preset release importer. A preset import runs several of
+// these inside one transaction so a failure rolls back every package version
+// it already wrote.
+func importCapabilityPackageTx(tx *gorm.DB, pkg domain.CapabilityPackage, version domain.CapabilityPackageVersion, files map[string]domain.CapabilityPackageFile) error {
 	pkg.ID = strings.TrimSpace(pkg.ID)
 	if pkg.ID == "" {
 		return errors.New("capability package id is required")
@@ -129,73 +139,68 @@ func (r *CapabilityPackagesRepo) ImportCapabilityPackage(pkg domain.CapabilityPa
 		pkg.CreatedAt = now
 	}
 	pkg.UpdatedAt = now
-	if err := r.DB.Transaction(func(tx *gorm.DB) error {
-		var existing capabilityPackageRow
-		err := tx.Where("id = ?", pkg.ID).Take(&existing).Error
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			row := capabilityPackageRow{
-				ID: pkg.ID, ProjectID: strings.TrimSpace(pkg.ProjectID), LatestVersion: version.Version,
-				Payload: mustJSON(pkg), Created: timePtr(pkg.CreatedAt), Updated: timePtr(pkg.UpdatedAt),
-			}
-			if err := tx.Create(&row).Error; err != nil {
-				return fmt.Errorf("capability package write: %w", err)
-			}
-		case err != nil:
-			return fmt.Errorf("capability package read: %w", err)
-		default:
-			stored := capabilityPackageFromRow(existing)
-			if owner := strings.TrimSpace(pkg.ProjectID); owner != strings.TrimSpace(stored.ProjectID) {
-				return fmt.Errorf("%w: %s is owned by %q, import requested %q", ErrCapabilityPackageOwnerMismatch, pkg.ID, stored.ProjectID, owner)
-			}
-			pkg.CreatedAt = stored.CreatedAt
-			pkg.Disabled = stored.Disabled
-			if stored.LatestVersion > pkg.LatestVersion {
-				pkg.LatestVersion = stored.LatestVersion
-			}
-			if err := tx.Model(&capabilityPackageRow{}).Where("id = ?", pkg.ID).Updates(map[string]any{
-				"latest_version": pkg.LatestVersion,
-				"payload":        mustJSON(pkg),
-				"updated_at":     timePtr(pkg.UpdatedAt),
-			}).Error; err != nil {
-				return fmt.Errorf("capability package write: %w", err)
-			}
+	var existing capabilityPackageRow
+	err := tx.Where("id = ?", pkg.ID).Take(&existing).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		row := capabilityPackageRow{
+			ID: pkg.ID, ProjectID: strings.TrimSpace(pkg.ProjectID), LatestVersion: version.Version,
+			Payload: mustJSON(pkg), Created: timePtr(pkg.CreatedAt), Updated: timePtr(pkg.UpdatedAt),
 		}
-		vrow := capabilityPackageVersionRow{
-			PackageID: version.PackageID, Version: version.Version,
-			ManifestHash: version.ManifestHash, Payload: mustJSON(version), Created: timePtr(version.CreatedAt),
+		if err := tx.Create(&row).Error; err != nil {
+			return fmt.Errorf("capability package write: %w", err)
 		}
-		if err := tx.Create(&vrow).Error; err != nil {
-			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return fmt.Errorf("%w: %s", ErrCapabilityPackageVersionExists, domain.CapabilityPackageVersionLabel(version.PackageID, version.Version))
-			}
-			return fmt.Errorf("capability package version write: %w", err)
+	case err != nil:
+		return fmt.Errorf("capability package read: %w", err)
+	default:
+		stored := capabilityPackageFromRow(existing)
+		if owner := strings.TrimSpace(pkg.ProjectID); owner != strings.TrimSpace(stored.ProjectID) {
+			return fmt.Errorf("%w: %s is owned by %q, import requested %q", ErrCapabilityPackageOwnerMismatch, pkg.ID, stored.ProjectID, owner)
 		}
-		rows := make([]capabilityPackageFileRow, 0, len(files))
-		for _, entry := range version.Entries {
-			file, ok := files[entry.Path]
-			if !ok {
-				return fmt.Errorf("capability package %s is missing payload for %q", domain.CapabilityPackageVersionLabel(version.PackageID, version.Version), entry.Path)
-			}
-			rows = append(rows, capabilityPackageFileRow{
-				PackageID: version.PackageID, Version: version.Version, Path: entry.Path,
-				Content: file.Content, Size: entry.Size, SHA256: entry.SHA256, UnixMode: entry.UnixMode,
-				SymlinkTarget: entry.SymlinkTarget, Created: timePtr(version.CreatedAt),
-			})
+		pkg.CreatedAt = stored.CreatedAt
+		pkg.Disabled = stored.Disabled
+		if stored.LatestVersion > pkg.LatestVersion {
+			pkg.LatestVersion = stored.LatestVersion
 		}
-		if len(rows) > 0 {
-			if err := tx.Create(&rows).Error; err != nil {
-				return fmt.Errorf("capability package files write: %w", err)
-			}
+		if err := tx.Model(&capabilityPackageRow{}).Where("id = ?", pkg.ID).Updates(map[string]any{
+			"latest_version": pkg.LatestVersion,
+			"payload":        mustJSON(pkg),
+			"updated_at":     timePtr(pkg.UpdatedAt),
+		}).Error; err != nil {
+			return fmt.Errorf("capability package write: %w", err)
 		}
-		if version.Version > pkg.LatestVersion {
-			if err := tx.Model(&capabilityPackageRow{}).Where("id = ?", pkg.ID).Update("latest_version", version.Version).Error; err != nil {
-				return fmt.Errorf("capability package latest version: %w", err)
-			}
+	}
+	vrow := capabilityPackageVersionRow{
+		PackageID: version.PackageID, Version: version.Version,
+		ManifestHash: version.ManifestHash, Payload: mustJSON(version), Created: timePtr(version.CreatedAt),
+	}
+	if err := tx.Create(&vrow).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return fmt.Errorf("%w: %s", ErrCapabilityPackageVersionExists, domain.CapabilityPackageVersionLabel(version.PackageID, version.Version))
 		}
-		return nil
-	}); err != nil {
-		return err
+		return fmt.Errorf("capability package version write: %w", err)
+	}
+	rows := make([]capabilityPackageFileRow, 0, len(files))
+	for _, entry := range version.Entries {
+		file, ok := files[entry.Path]
+		if !ok {
+			return fmt.Errorf("capability package %s is missing payload for %q", domain.CapabilityPackageVersionLabel(version.PackageID, version.Version), entry.Path)
+		}
+		rows = append(rows, capabilityPackageFileRow{
+			PackageID: version.PackageID, Version: version.Version, Path: entry.Path,
+			Content: file.Content, Size: entry.Size, SHA256: entry.SHA256, UnixMode: entry.UnixMode,
+			SymlinkTarget: entry.SymlinkTarget, Created: timePtr(version.CreatedAt),
+		})
+	}
+	if len(rows) > 0 {
+		if err := tx.Create(&rows).Error; err != nil {
+			return fmt.Errorf("capability package files write: %w", err)
+		}
+	}
+	if version.Version > pkg.LatestVersion {
+		if err := tx.Model(&capabilityPackageRow{}).Where("id = ?", pkg.ID).Update("latest_version", version.Version).Error; err != nil {
+			return fmt.Errorf("capability package latest version: %w", err)
+		}
 	}
 	return nil
 }

@@ -4,6 +4,8 @@
 # INSERT IGNORE starter catalog, the 「发起 MR」 node of the built-in code delivery
 # LOOPs from migration 033, the MR roles' Git credential instructions from
 # migration 038, and the built-in LOOP terminology from migration 043.
+# Preset releases are NOT imported here: use the explicit administrator
+# command `agentflow -preset-action import -preset-release v1` after startup.
 # The installer and `./start.sh pull` replay these steps
 # after the platform is healthy.
 set -euo pipefail
