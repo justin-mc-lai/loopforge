@@ -213,11 +213,36 @@ func TestAgentCapabilityPackageBindingValidation(t *testing.T) {
 	if !ok || stored.CapabilityPackage == nil || stored.CapabilityPackage.Version != 1 {
 		t.Fatalf("stored binding = %+v", stored.CapabilityPackage)
 	}
+	_, v2, f2 := capabilityTestVersion(t, 2, map[string]domain.CapabilityPackageUpload{
+		"skills/a/SKILL.md": {Content: "# A v2"},
+	})
+	if err := st.ImportCapabilityPackage(pkg, v2, f2); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.SetCapabilityPackageDisabled(pkg.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	base.CapabilityPackage = &domain.AgentCapabilityPackage{ID: pkg.ID, Version: 1}
+	// A new role cannot bind a disabled package.
+	late := domain.AgentDefinition{
+		ID: "late-package-agent", Name: "late package agent", ProjectID: "platform",
+		CapabilityPackage: &domain.AgentCapabilityPackage{ID: pkg.ID, Version: 1},
+	}
+	if err := st.PutAgent(late); err == nil || !strings.Contains(err.Error(), "禁用") {
+		t.Fatalf("new disabled package binding err = %v", err)
+	}
+	// An existing role keeps its unchanged binding through an unrelated edit
+	// even after the package is disabled.
+	base.Name = "package bound renamed"
+	if err := st.PutAgent(base); err != nil {
+		t.Fatalf("unchanged binding rejected after disable: %v", err)
+	}
+	stored, ok = st.Agent(base.ID)
+	if !ok || stored.Name != "package bound renamed" || stored.CapabilityPackage == nil || stored.CapabilityPackage.Version != 1 {
+		t.Fatalf("unchanged binding changed: %+v ok=%v", stored, ok)
+	}
+	// A changed binding is a new binding and is rejected.
+	base.CapabilityPackage = &domain.AgentCapabilityPackage{ID: pkg.ID, Version: 2}
 	if err := st.PutAgent(base); err == nil || !strings.Contains(err.Error(), "禁用") {
-		t.Fatalf("disabled package binding err = %v", err)
+		t.Fatalf("changed binding to disabled package err = %v", err)
 	}
 }
