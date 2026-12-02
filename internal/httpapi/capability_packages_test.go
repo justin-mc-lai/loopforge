@@ -2,13 +2,17 @@ package httpapi
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"agentflow/internal/domain"
 	"agentflow/internal/engine"
@@ -37,6 +41,11 @@ func newCapabilityHTTPEnv(t *testing.T) *capabilityHTTPEnv {
 
 func (env *capabilityHTTPEnv) do(t *testing.T, method, target string, body any) (*httptest.ResponseRecorder, []byte) {
 	t.Helper()
+	return env.doAuth(t, method, target, body, "")
+}
+
+func (env *capabilityHTTPEnv) doAuth(t *testing.T, method, target string, body any, bearer string) (*httptest.ResponseRecorder, []byte) {
+	t.Helper()
 	var reader *bytes.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -49,6 +58,9 @@ func (env *capabilityHTTPEnv) do(t *testing.T, method, target string, body any) 
 	}
 	req := httptest.NewRequest(method, target, reader)
 	req.Header.Set("Content-Type", "application/json")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
 	rec := httptest.NewRecorder()
 	env.router.ServeHTTP(rec, req)
 	return rec, rec.Body.Bytes()
@@ -273,6 +285,123 @@ func TestCapabilityPackageHTTPDisableAndList(t *testing.T) {
 	}
 	if err := env.store.PutAgent(agent); err == nil || !strings.Contains(err.Error(), "禁用") {
 		t.Fatalf("disabled binding err = %v", err)
+	}
+}
+
+// newCapabilityAuthEnv enables authentication for one test and returns a
+// non-admin user who can write proj-writer but is not a platform admin.
+func newCapabilityAuthEnv(t *testing.T) (*capabilityHTTPEnv, string) {
+	t.Helper()
+	t.Setenv("AGENTFLOW_AUTH_REQUIRED", "true")
+	env := newCapabilityHTTPEnv(t)
+	user := domain.User{ID: 4101, LoginName: "pkg-writer", ChineseName: "pkg writer"}
+	if err := env.store.PutUser(user); err != nil {
+		t.Fatal(err)
+	}
+	raw := "afp_capability_writer_token"
+	sum := sha256.Sum256([]byte(raw))
+	if err := env.store.PutAPIToken(domain.APIToken{
+		ID: "tok-pkg-writer", UserID: user.ID, TokenHash: hex.EncodeToString(sum[:]), CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.PutProject(domain.Project{
+		ID: "proj-writer", Name: "writer project",
+		Members: []domain.ProjectMember{{UserID: user.ID, Role: domain.ProjectRoleMember}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return env, raw
+}
+
+func seedCapabilityPackage(t *testing.T, st *repo.Store, id, projectID string) {
+	t.Helper()
+	in := domain.CapabilityPackageImport{
+		Package: domain.CapabilityPackage{
+			ID: id, Name: id, ProjectID: projectID,
+			Source: domain.CapabilityPackageSource{Provider: "pstack"}, License: "MIT",
+		},
+		Version: 1,
+		Files:   map[string]domain.CapabilityPackageUpload{"skills/a/SKILL.md": {Content: "# A"}},
+	}
+	built, files, err := domain.BuildCapabilityPackageVersion(in, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Package.LatestVersion = 1
+	if err := st.ImportCapabilityPackage(in.Package, built, files); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The request body must never decide who owns an existing package. These are
+// the two probes the independent reviewer reproduced against 022ad0a: a
+// project writer importing a new version into a platform-shared package or a
+// foreign project's package, then owning or disabling it.
+func TestCapabilityPackageProjectWriterCannotHijackStoredOwner(t *testing.T) {
+	env, bearer := newCapabilityAuthEnv(t)
+	// A foreign project with a different owner is not an open project, so the
+	// writer below cannot pass the stored-owner check through the open-project
+	// fallback.
+	if err := env.store.PutProject(domain.Project{ID: "proj-foreign", Name: "foreign project", OwnerID: 9999}); err != nil {
+		t.Fatal(err)
+	}
+	seedCapabilityPackage(t, env.store, "pkg-shared", "")
+	seedCapabilityPackage(t, env.store, "pkg-foreign", "proj-foreign")
+	seedCapabilityPackage(t, env.store, "pkg-own", "proj-writer")
+
+	importAs := func(packageID, projectID string, version int) (*httptest.ResponseRecorder, []byte) {
+		request := capabilityImportRequest(version, map[string]domain.CapabilityPackageUpload{
+			"skills/a/SKILL.md": {Content: fmt.Sprintf("# v%d", version)},
+		})
+		request.Package.ID = packageID
+		request.Package.ProjectID = projectID
+		request.Package.Shared = false
+		return env.doAuth(t, http.MethodPost, "/api/capability-packages/import", request, bearer)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		id        string
+		wantOwner string
+	}{
+		{name: "shared package", id: "pkg-shared", wantOwner: ""},
+		{name: "foreign package", id: "pkg-foreign", wantOwner: "proj-foreign"},
+	} {
+		rec, raw := importAs(tc.id, "proj-writer", 2)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s hijack status = %d body = %s", tc.name, rec.Code, raw)
+		}
+		stored, ok := env.store.CapabilityPackage(tc.id)
+		if !ok {
+			t.Fatalf("%s disappeared", tc.name)
+		}
+		if stored.ProjectID != tc.wantOwner || stored.LatestVersion != 1 || stored.Name != tc.id || stored.Source.Commit != "" || stored.License != "MIT" {
+			t.Fatalf("%s mutated by rejected import: %+v", tc.name, stored)
+		}
+		if _, exists := env.store.CapabilityPackageVersion(tc.id, 2); exists {
+			t.Fatalf("%s stored version 2 after rejected import", tc.name)
+		}
+	}
+
+	// Positive control: the same writer may add a version to their own
+	// project package, so the rejections above are authorization, not a
+	// blanket denial of this user.
+	rec, raw := importAs("pkg-own", "proj-writer", 2)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("own package import status = %d body = %s", rec.Code, raw)
+	}
+
+	// Disable/enable use the same stored ownership check.
+	for _, id := range []string{"pkg-shared", "pkg-foreign"} {
+		rec, raw := env.doAuth(t, http.MethodPost, "/api/capability-packages/"+id+"/disable", nil, bearer)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("disable %s status = %d body = %s", id, rec.Code, raw)
+		}
+	}
+	rec, raw = env.doAuth(t, http.MethodPost, "/api/capability-packages/pkg-own/disable", nil, bearer)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disable own package status = %d body = %s", rec.Code, raw)
 	}
 }
 
