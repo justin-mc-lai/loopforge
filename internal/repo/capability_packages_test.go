@@ -60,9 +60,9 @@ func TestCapabilityPackageImportRoundTrip(t *testing.T) {
 			t.Fatalf("file %s = %+v want %+v", p, got, want)
 		}
 	}
-	report, ok := st.CapabilityPackageIntegrity(pkg.ID, 1)
-	if !ok || !report.OK {
-		t.Fatalf("integrity = %+v ok=%v", report, ok)
+	report, err := st.CapabilityPackageIntegrity(pkg.ID, 1)
+	if err != nil || !report.OK {
+		t.Fatalf("integrity = %+v err=%v", report, err)
 	}
 	if len(report.Entries) != 3 {
 		t.Fatalf("integrity entries = %d", len(report.Entries))
@@ -132,18 +132,48 @@ func TestCapabilityPackageIntegrityDetectsStoredTampering(t *testing.T) {
 		Update("content", []byte("# tampered")).Error; err != nil {
 		t.Fatal(err)
 	}
-	report, ok := st.CapabilityPackageIntegrity(pkg.ID, 1)
-	if !ok || report.OK || report.Mismatched != 1 {
-		t.Fatalf("tampered report = %+v ok=%v", report, ok)
+	report, err := st.CapabilityPackageIntegrity(pkg.ID, 1)
+	if err != nil || report.OK || report.Mismatched != 1 {
+		t.Fatalf("tampered report = %+v err=%v", report, err)
 	}
 
 	if err := st.DB.Where("package_id = ? AND version = ? AND path = ?", pkg.ID, 1, "scripts/run.sh").
 		Delete(&capabilityPackageFileRow{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	report, ok = st.CapabilityPackageIntegrity(pkg.ID, 1)
-	if !ok || report.OK || report.Missing != 1 {
-		t.Fatalf("missing report = %+v ok=%v", report, ok)
+	report, err = st.CapabilityPackageIntegrity(pkg.ID, 1)
+	if err != nil || report.OK || report.Missing != 1 {
+		t.Fatalf("missing report = %+v err=%v", report, err)
+	}
+}
+
+// A read failure must not look like "no packages" or "every file missing".
+func TestCapabilityPackageReadFailuresStayErrors(t *testing.T) {
+	st, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	pkg, version, files := capabilityTestVersion(t, 1, map[string]domain.CapabilityPackageUpload{
+		"skills/a/SKILL.md": {Content: "# A"},
+	})
+	if err := st.ImportCapabilityPackage(pkg, version, files); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CapabilityPackageIntegrity("missing-package", 1); !errors.Is(err, ErrCapabilityPackageVersionNotFound) {
+		t.Fatalf("missing version err = %v", err)
+	}
+	if err := st.DB.Migrator().DropTable(&capabilityPackageFileRow{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CapabilityPackageIntegrity(pkg.ID, 1); err == nil {
+		t.Fatal("payload read failure returned a report")
+	}
+	if err := st.DB.Migrator().DropTable(&capabilityPackageRow{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CapabilityPackages(); err == nil {
+		t.Fatal("list read failure returned an empty list")
 	}
 }
 

@@ -68,7 +68,11 @@ func (h *capabilityPackagesHandlers) canReadCapabilityPackage(c *gin.Context, pr
 }
 
 func (h *capabilityPackagesHandlers) list(c *gin.Context) {
-	pkgs := h.repo.CapabilityPackages()
+	pkgs, err := h.repo.CapabilityPackages()
+	if err != nil {
+		respond(c, err)
+		return
+	}
 	projectID := strings.TrimSpace(c.Query("projectId"))
 	allowed, restricted := h.visibleProjectIDSet(c.Request)
 	out := make([]capabilityPackageSummary, 0, len(pkgs))
@@ -146,8 +150,8 @@ func (h *capabilityPackagesHandlers) importPackage(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "capability package version disappeared after import"})
 		return
 	}
-	report, ok := h.repo.CapabilityPackageIntegrity(version.PackageID, version.Version)
-	if !ok {
+	report, err := h.repo.CapabilityPackageIntegrity(version.PackageID, version.Version)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "capability package integrity report unavailable"})
 		return
 	}
@@ -195,9 +199,13 @@ func (h *capabilityPackagesHandlers) detail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	report, ok := h.repo.CapabilityPackageIntegrity(pkg.ID, version.Version)
-	if !ok {
+	report, err := h.repo.CapabilityPackageIntegrity(pkg.ID, version.Version)
+	if errors.Is(err, repo.ErrCapabilityPackageVersionNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "capability package version not found"})
+		return
+	}
+	if err != nil {
+		respond(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, capabilityPackageDetail{
@@ -222,9 +230,13 @@ func (h *capabilityPackagesHandlers) integrity(c *gin.Context) {
 	if !ok {
 		return
 	}
-	report, ok := h.repo.CapabilityPackageIntegrity(pkg.ID, version.Version)
-	if !ok {
+	report, err := h.repo.CapabilityPackageIntegrity(pkg.ID, version.Version)
+	if errors.Is(err, repo.ErrCapabilityPackageVersionNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "capability package version not found"})
+		return
+	}
+	if err != nil {
+		respond(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, report)
@@ -236,8 +248,12 @@ func (h *capabilityPackagesHandlers) export(c *gin.Context) {
 		return
 	}
 	files, err := h.repo.CapabilityPackageFiles(pkg.ID, version.Version)
-	if err != nil {
+	if errors.Is(err, repo.ErrCapabilityPackageVersionNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		respond(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{

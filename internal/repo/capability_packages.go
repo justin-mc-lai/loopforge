@@ -15,6 +15,10 @@ import (
 // one package version is written once and never updated.
 var ErrCapabilityPackageVersionExists = errors.New("capability package version already exists")
 
+// ErrCapabilityPackageVersionNotFound lets handlers answer 404 without
+// treating a payload read failure as a missing version.
+var ErrCapabilityPackageVersionNotFound = errors.New("capability package version not found")
+
 type capabilityPackageRow struct {
 	ID            string     `gorm:"column:id;primaryKey;size:64"`
 	ProjectID     string     `gorm:"column:project_id;size:64;index:idx_capability_packages_project"`
@@ -71,17 +75,18 @@ func capabilityPackageFileFromRow(row capabilityPackageFileRow) domain.Capabilit
 	return domain.CapabilityPackageFile{Content: row.Content, Mode: row.UnixMode, SymlinkTarget: row.SymlinkTarget}
 }
 
-// CapabilityPackages lists every stored package, newest update first.
-func (r *CapabilityPackagesRepo) CapabilityPackages() []domain.CapabilityPackage {
+// CapabilityPackages lists every stored package, newest update first. A read
+// failure is returned instead of a well-formed empty list.
+func (r *CapabilityPackagesRepo) CapabilityPackages() ([]domain.CapabilityPackage, error) {
 	var rows []capabilityPackageRow
 	if err := r.DB.Order("updated_at DESC").Find(&rows).Error; err != nil {
-		return []domain.CapabilityPackage{}
+		return nil, err
 	}
 	out := make([]domain.CapabilityPackage, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, capabilityPackageFromRow(row))
 	}
-	return out
+	return out, nil
 }
 
 // CapabilityPackage reads one package identity and its latest version number.
@@ -238,7 +243,7 @@ func (r *CapabilityPackagesRepo) LatestCapabilityPackageVersion(id string) (doma
 // CapabilityPackageFiles loads the frozen payload of one version.
 func (r *CapabilityPackagesRepo) CapabilityPackageFiles(id string, version int) (map[string]domain.CapabilityPackageFile, error) {
 	if _, ok := r.CapabilityPackageVersion(id, version); !ok {
-		return nil, fmt.Errorf("capability package %s not found", domain.CapabilityPackageVersionLabel(id, version))
+		return nil, fmt.Errorf("%w: %s", ErrCapabilityPackageVersionNotFound, domain.CapabilityPackageVersionLabel(id, version))
 	}
 	var rows []capabilityPackageFileRow
 	if err := r.DB.Where("package_id = ? AND version = ?", id, version).Find(&rows).Error; err != nil {
@@ -253,18 +258,18 @@ func (r *CapabilityPackagesRepo) CapabilityPackageFiles(id string, version int) 
 
 // CapabilityPackageIntegrity re-hashes the stored payload against the frozen
 // manifest. A changed row, a missing row, a mode change or a stale manifest
-// hash reports not OK instead of being skipped.
-func (r *CapabilityPackagesRepo) CapabilityPackageIntegrity(id string, version int) (domain.CapabilityIntegrityReport, bool) {
+// hash reports not OK instead of being skipped. A payload read failure is an
+// error, never a report that claims every entry is missing.
+func (r *CapabilityPackagesRepo) CapabilityPackageIntegrity(id string, version int) (domain.CapabilityIntegrityReport, error) {
 	v, ok := r.CapabilityPackageVersion(id, version)
 	if !ok {
-		return domain.CapabilityIntegrityReport{}, false
+		return domain.CapabilityIntegrityReport{}, fmt.Errorf("%w: %s", ErrCapabilityPackageVersionNotFound, domain.CapabilityPackageVersionLabel(id, version))
 	}
 	files, err := r.CapabilityPackageFiles(id, version)
 	if err != nil {
-		report := domain.VerifyCapabilityPackage(v, nil)
-		return report, true
+		return domain.CapabilityIntegrityReport{}, err
 	}
-	return domain.VerifyCapabilityPackage(v, files), true
+	return domain.VerifyCapabilityPackage(v, files), nil
 }
 
 // CapabilityPackagePin resolves the immutable pin a run records for a bound
