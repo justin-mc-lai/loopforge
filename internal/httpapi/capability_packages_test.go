@@ -426,3 +426,47 @@ func TestCapabilityPackageHTTPRequiresPlatformAdminForSharedImport(t *testing.T)
 		t.Fatalf("unauthenticated import status = %d", rec.Code)
 	}
 }
+
+// A server-side read failure is a server fault: 500 with a generic message,
+// never a 400 echoing the database error. A missing package stays 404.
+func TestCapabilityPackageReadFailureAnswersServerError(t *testing.T) {
+	env := newCapabilityHTTPEnv(t)
+	request := capabilityImportRequest(1, map[string]domain.CapabilityPackageUpload{
+		"skills/a/SKILL.md": {Content: "# A"},
+	})
+	if rec, raw := env.do(t, http.MethodPost, "/api/capability-packages/import", request); rec.Code != http.StatusCreated {
+		t.Fatalf("import status = %d body = %s", rec.Code, raw)
+	}
+	rec, raw := env.do(t, http.MethodGet, "/api/capability-packages/absent", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing package status = %d body = %s", rec.Code, raw)
+	}
+
+	if err := env.store.DB.Exec("DROP TABLE capability_package_files").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{
+		"/api/capability-packages/pstack-e2e/versions/1/integrity",
+		"/api/capability-packages/pstack-e2e",
+		"/api/capability-packages/pstack-e2e/versions/1/export",
+	} {
+		rec, raw = env.do(t, http.MethodGet, target, nil)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("%s read failure status = %d body = %s", target, rec.Code, raw)
+		}
+		if strings.Contains(string(raw), "capability_package_files") || strings.Contains(string(raw), "no such table") {
+			t.Fatalf("%s leaked the SQL error: %s", target, raw)
+		}
+	}
+
+	if err := env.store.DB.Exec("DROP TABLE capability_packages").Error; err != nil {
+		t.Fatal(err)
+	}
+	rec, raw = env.do(t, http.MethodGet, "/api/capability-packages", nil)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("list read failure status = %d body = %s", rec.Code, raw)
+	}
+	if strings.Contains(string(raw), "no such table") {
+		t.Fatalf("list leaked the SQL error: %s", raw)
+	}
+}

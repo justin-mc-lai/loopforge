@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -67,10 +68,22 @@ func (h *capabilityPackagesHandlers) canReadCapabilityPackage(c *gin.Context, pr
 	return h.requireProjectReader(c, projectID)
 }
 
+// capabilityReadError answers a server-side read failure with 500 and a
+// generic message; the database detail goes to the server log. A missing
+// version keeps its 404, and client faults never reach this helper.
+func capabilityReadError(c *gin.Context, action string, err error) {
+	if errors.Is(err, repo.ErrCapabilityPackageVersionNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "capability package version not found"})
+		return
+	}
+	log.Printf("capability package %s: %v", action, err)
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "capability package read failed"})
+}
+
 func (h *capabilityPackagesHandlers) list(c *gin.Context) {
 	pkgs, err := h.repo.CapabilityPackages()
 	if err != nil {
-		respond(c, err)
+		capabilityReadError(c, "list", err)
 		return
 	}
 	projectID := strings.TrimSpace(c.Query("projectId"))
@@ -133,11 +146,16 @@ func (h *capabilityPackagesHandlers) importPackage(c *gin.Context) {
 	}
 	in.Package.LatestVersion = version.Version
 	if err := h.repo.ImportCapabilityPackage(in.Package, version, files); err != nil {
-		if errors.Is(err, repo.ErrCapabilityPackageVersionExists) {
+		switch {
+		case errors.Is(err, repo.ErrCapabilityPackageVersionExists):
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-			return
+		case errors.Is(err, repo.ErrCapabilityPackageOwnerMismatch):
+			// The transaction re-checks the stored owner, so a concurrent
+			// first import cannot slip a different owner past the pre-check.
+			c.JSON(http.StatusForbidden, gin.H{"error": "能力包归属不能通过导入改变，只有当前所有者可以写入新版本"})
+		default:
+			respond(c, err)
 		}
-		respond(c, err)
 		return
 	}
 	pkg, ok := h.repo.CapabilityPackage(version.PackageID)
@@ -200,12 +218,8 @@ func (h *capabilityPackagesHandlers) detail(c *gin.Context) {
 		return
 	}
 	report, err := h.repo.CapabilityPackageIntegrity(pkg.ID, version.Version)
-	if errors.Is(err, repo.ErrCapabilityPackageVersionNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "capability package version not found"})
-		return
-	}
 	if err != nil {
-		respond(c, err)
+		capabilityReadError(c, "detail", err)
 		return
 	}
 	c.JSON(http.StatusOK, capabilityPackageDetail{
@@ -231,12 +245,8 @@ func (h *capabilityPackagesHandlers) integrity(c *gin.Context) {
 		return
 	}
 	report, err := h.repo.CapabilityPackageIntegrity(pkg.ID, version.Version)
-	if errors.Is(err, repo.ErrCapabilityPackageVersionNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "capability package version not found"})
-		return
-	}
 	if err != nil {
-		respond(c, err)
+		capabilityReadError(c, "integrity", err)
 		return
 	}
 	c.JSON(http.StatusOK, report)
@@ -248,12 +258,8 @@ func (h *capabilityPackagesHandlers) export(c *gin.Context) {
 		return
 	}
 	files, err := h.repo.CapabilityPackageFiles(pkg.ID, version.Version)
-	if errors.Is(err, repo.ErrCapabilityPackageVersionNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		return
-	}
 	if err != nil {
-		respond(c, err)
+		capabilityReadError(c, "export", err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
