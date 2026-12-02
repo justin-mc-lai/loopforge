@@ -156,18 +156,21 @@ func TestPutSyncedIssueNilSnapshotKeepsStoredSnapshot(t *testing.T) {
 	defer s.Close()
 
 	snapshot := repoSourceSnapshot("github", "org-a", "repo-a", "2001", "Original")
-	issue := domain.Issue{ID: "iss-nil-snapshot", ProjectID: "platform", Title: "Original", Source: "github", SourceSnapshot: &snapshot}
+	issue := domain.Issue{ID: "iss-nil-snapshot", ProjectID: "platform", Title: "Original", Description: "local working copy", Source: "github", SourceSnapshot: &snapshot}
 	if err := s.PutSyncedIssue(issue); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := s.Issue(issue.ID)
 
-	if err := s.PutSyncedIssue(domain.Issue{ID: issue.ID, ProjectID: "platform", Title: "Updated title", Source: "github"}); err != nil {
+	if err := s.PutSyncedIssue(domain.Issue{ID: issue.ID, ProjectID: "platform", Title: "Updated title", Description: "", Source: "github"}); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := s.Issue(issue.ID)
 	if after.SourceSnapshot == nil || !reflect.DeepEqual(before.SourceSnapshot, after.SourceSnapshot) {
 		t.Fatalf("nil incoming snapshot erased the stored snapshot:\nbefore %+v\nafter  %+v", before.SourceSnapshot, after.SourceSnapshot)
+	}
+	if after.Description != "local working copy" {
+		t.Fatalf("nil snapshot sync wiped the local description: %q", after.Description)
 	}
 	if after.Title != "Updated title" {
 		t.Fatalf("legacy metadata refresh was lost: %q", after.Title)

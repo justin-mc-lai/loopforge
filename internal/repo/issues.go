@@ -304,8 +304,13 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 			v.Clarification = old.Clarification
 			incomingSnapshot := v.SourceSnapshot
 			if incomingSnapshot == nil {
-				// A sync without a snapshot must not erase the stored one.
+				// A sync without a snapshot must not erase the stored one, and
+				// a stored snapshot means the local description is a working
+				// copy that only a changed source hash may replace.
 				v.SourceSnapshot = old.SourceSnapshot
+				if old.SourceSnapshot != nil {
+					v.Description = old.Description
+				}
 			} else {
 				snapshot, err := prepareSourceSnapshot(*incomingSnapshot, old.SourceSnapshot, now)
 				if err != nil {

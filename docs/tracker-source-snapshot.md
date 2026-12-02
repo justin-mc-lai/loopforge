@@ -87,8 +87,8 @@ yunxiao  / org-100     / space-200    / bug   / abc-def
 - 写：`PutSyncedIssue` 在同一事务里写 issue 和 link；`PutIssueSourceLink` 供 P04 显式回填。
 - 同步保护（`PutSyncedIssue`）：
   - 本地 `Status`、`CloseSource`、`AutomationState`、`AssigneeType/ID/UserID`、`Clarification` 不被覆盖。
-  - 传入 `SourceSnapshot == nil` 时保留已存快照；显式替换为非空快照才会更新。
-  - 显式清空快照走普通 `PutIssue`（非同步写），这是唯一明确的清空路径。
+  - 传入 `SourceSnapshot == nil` 时保留已存快照和本地描述；有已存快照时，只有来源哈希变化才允许替换描述。
+  - 显式替换为非空快照才更新快照；显式清空快照走普通 `PutIssue`（非同步写），这是唯一明确的清空路径。
 - 旧工单（没有快照、没有链接）走原有路径，标题/正文刷新与本地状态保护保持今天的行为。
 
 ## 后续 PR 的消费方式
