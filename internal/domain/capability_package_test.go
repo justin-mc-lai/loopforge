@@ -331,3 +331,27 @@ func TestCapabilityPackageEntryCounts(t *testing.T) {
 		t.Fatalf("counts = %v", counts)
 	}
 }
+
+func TestCapabilityPackageManifestIsRegenerableFromExport(t *testing.T) {
+	in := capabilityTestImport(map[string]CapabilityPackageUpload{
+		"skills/alpha/SKILL.md":      {Content: "# alpha\nsee [beta](../beta/SKILL.md)\n"},
+		"skills/beta/SKILL.md":       {Content: "# beta\n"},
+		"skills/beta/scripts/run.sh": {Content: "echo beta", Mode: 0o755},
+		"skills/alpha/link":          {SymlinkTarget: "../beta/SKILL.md"},
+	})
+	version, files, err := BuildCapabilityPackageVersion(in, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebuilt := capabilityTestImport(map[string]CapabilityPackageUpload{})
+	for p, exported := range ExportCapabilityPackage(version, files) {
+		rebuilt.Files[p] = CapabilityPackageUpload{ContentBase64: exported.ContentBase64, Mode: exported.Mode, SymlinkTarget: exported.SymlinkTarget}
+	}
+	regenerated, _, err := BuildCapabilityPackageVersion(rebuilt, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regenerated.ManifestHash != version.ManifestHash {
+		t.Fatalf("manifest not regenerable: %s != %s", regenerated.ManifestHash, version.ManifestHash)
+	}
+}
