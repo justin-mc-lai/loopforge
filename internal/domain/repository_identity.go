@@ -13,8 +13,9 @@ import (
 type HostingProvider string
 
 const (
-	HostingProviderGitHub HostingProvider = "github"
-	HostingProviderCodeup HostingProvider = "codeup"
+	HostingProviderGitHub   HostingProvider = "github"
+	HostingProviderCodeup   HostingProvider = "codeup"
+	HostingProviderGongfeng HostingProvider = "gongfeng"
 )
 
 // CapabilityState is the server's structured answer for one tracker feature.
@@ -24,6 +25,7 @@ const (
 	CapabilityAvailable        CapabilityState = "available"
 	CapabilityNeedsCredentials CapabilityState = "needs_credentials"
 	CapabilityNeedsBinding     CapabilityState = "needs_binding"
+	CapabilityUnverified       CapabilityState = "unverified"
 	CapabilityUnsupported      CapabilityState = "unsupported"
 )
 
@@ -48,14 +50,15 @@ type RepositoryIdentity struct {
 }
 
 // RepositoryAPIAccess is the locally known state of the GitHub API credential.
-// The resolver never probes the network; a later verified probe can pass
-// RepositoryAPIAccessInsufficient when the token is present but unauthorized.
+// The resolver never probes the network: the save path records the result of
+// one bounded request on the repository row, and reads stay local.
 type RepositoryAPIAccess string
 
 const (
 	RepositoryAPIAccessMissing      RepositoryAPIAccess = ""
 	RepositoryAPIAccessConfigured   RepositoryAPIAccess = "configured"
 	RepositoryAPIAccessInsufficient RepositoryAPIAccess = "insufficient"
+	RepositoryAPIAccessUnverified   RepositoryAPIAccess = "unverified"
 )
 
 type RepositoryIdentityOptions struct {
@@ -69,16 +72,52 @@ type RepositoryView struct {
 	Identity RepositoryIdentity `json:"identity"`
 }
 
+// RepositoryCapabilitySummary is the compact per-repository tracker state
+// bootstrap returns. Host, path and web URL stay behind
+// GET /api/repositories/{id}?includeIdentity=1.
+type RepositoryCapabilitySummary struct {
+	Provider HostingProvider `json:"provider,omitempty"`
+	State    CapabilityState `json:"state"`
+	Reason   string          `json:"reason,omitempty"`
+}
+
+// RepositorySummaryView is the bootstrap shape: the public repository plus one
+// compact tracker capability, without the full hosting identity.
+type RepositorySummaryView struct {
+	Repository
+	Capability RepositoryCapabilitySummary `json:"capability"`
+}
+
+// Summary keeps the tracker state the drawer needs on first paint and drops
+// the hosting detail that only the single-repository read pays for.
+func (i RepositoryIdentity) Summary() RepositoryCapabilitySummary {
+	return RepositoryCapabilitySummary{Provider: i.Provider, State: i.IssueSync.State, Reason: i.IssueSync.Reason}
+}
+
 // PublicRepositoryView strips credentials and attaches the hosting identity.
+// The stored capability probe runs on the live row, before PublicRepository
+// clears the internal field.
 func PublicRepositoryView(r Repository, opts RepositoryIdentityOptions) RepositoryView {
-	public := PublicRepository(r)
-	return RepositoryView{Repository: public, Identity: ResolveRepositoryIdentity(public, opts)}
+	identity := ResolveRepositoryIdentity(r, opts)
+	return RepositoryView{Repository: PublicRepository(r), Identity: identity}
 }
 
 func PublicRepositoryViews(items []Repository, opts func(Repository) RepositoryIdentityOptions) []RepositoryView {
 	out := make([]RepositoryView, len(items))
 	for i, r := range items {
 		out[i] = PublicRepositoryView(r, opts(r))
+	}
+	return out
+}
+
+// PublicRepositorySummaries attaches only the compact capability state.
+func PublicRepositorySummaries(items []Repository, opts func(Repository) RepositoryIdentityOptions) []RepositorySummaryView {
+	out := make([]RepositorySummaryView, len(items))
+	for i, r := range items {
+		out[i] = RepositorySummaryView{
+			Repository: PublicRepository(r),
+			Capability: ResolveRepositoryIdentity(r, opts(r)).Summary(),
+		}
 	}
 	return out
 }
@@ -98,17 +137,27 @@ func (r repositoryReference) provider() HostingProvider {
 	case "codeup.aliyun.com":
 		return HostingProviderCodeup
 	}
+	if IsGongfengHost(r.host) {
+		return HostingProviderGongfeng
+	}
 	return ""
 }
 
 // ResolveRepositoryIdentity derives hosting identity and tracker capabilities
 // from the stored repository fields. It is a pure local function: no network
 // probe, no stored rewrite. Old rows are resolved on every read.
+//
+// The web URL is browse metadata, not identity: a stored row always has a
+// clone URL or a legacy project id, and those decide the repository. Only an
+// unsaved reference (empty ID) compares web against clone, so a pasted
+// conflicting pair still fails loudly.
 func ResolveRepositoryIdentity(r Repository, opts RepositoryIdentityOptions) RepositoryIdentity {
 	var references []repositoryReference
+	declared := strings.ToLower(strings.TrimSpace(r.Provider))
 	legacy := strings.TrimSpace(r.GongfengProjectID)
 	legacyGitHub := false
 	legacyOther := false
+	gongfengPath := ""
 	if legacy != "" {
 		if strings.HasPrefix(strings.ToLower(legacy), "github:") {
 			ref, ok := parseRepositoryReference(legacy)
@@ -117,11 +166,17 @@ func ResolveRepositoryIdentity(r Repository, opts RepositoryIdentityOptions) Rep
 			}
 			references = append(references, ref)
 			legacyGitHub = true
-		} else if strings.EqualFold(strings.TrimSpace(r.Provider), "github") {
+		} else if declared == "github" {
 			// Rows saved before the github: prefix stored the bare owner/repo.
 			if path, ok := normalizeRepositoryPath(legacy); ok && !strings.Contains(legacy, "://") {
 				references = append(references, repositoryReference{host: "github.com", path: path, scheme: "https"})
 				legacyGitHub = true
+			} else {
+				legacyOther = true
+			}
+		} else if declared == "gongfeng" {
+			if path, ok := gongfengIdentityPath(legacy); ok {
+				gongfengPath = path
 			} else {
 				legacyOther = true
 			}
@@ -136,29 +191,40 @@ func ResolveRepositoryIdentity(r Repository, opts RepositoryIdentityOptions) Rep
 		}
 		references = append(references, ref)
 	}
-	if web := strings.TrimSpace(r.WebURL); web != "" {
+	if web := strings.TrimSpace(r.WebURL); web != "" && (r.ID == "" || len(references) == 0) {
 		if ref, ok := parseRepositoryReference(StripURLCredentials(web)); ok {
 			references = append(references, ref)
 		}
+	}
+	if declared == "gongfeng" && gongfengPath != "" {
+		// The legacy project id is what the Gongfeng connector syncs. A
+		// clone or web URL on a different managed forge is a real conflict.
+		if len(references) > 0 {
+			switch references[0].provider() {
+			case HostingProviderGitHub, HostingProviderCodeup:
+				return repositoryIdentityFailure("仓库标识为工蜂，但仓库地址属于其他托管平台")
+			}
+		}
+		return gongfengIdentity(gongfengPath, opts)
 	}
 	if len(references) == 0 {
 		return repositoryIdentityFailure("缺少可识别的仓库地址")
 	}
 	primary := references[0]
 	for _, ref := range references[1:] {
-		if ref.host != primary.host || ref.path != primary.path {
+		if !sameRepositoryReference(primary, ref) {
 			return repositoryIdentityFailure("仓库地址与仓库标识不一致，请手动确认托管平台")
 		}
 	}
 
 	provider := primary.provider()
-	switch strings.ToLower(strings.TrimSpace(r.Provider)) {
+	switch declared {
 	case "github":
 		if provider != HostingProviderGitHub {
 			return repositoryIdentityFailure("仓库标识为 GitHub，但仓库地址不是 github.com")
 		}
 	case "gongfeng":
-		if provider != "" {
+		if provider != HostingProviderGongfeng {
 			return repositoryIdentityFailure("仓库标识为工蜂，但仓库地址属于其他托管平台")
 		}
 	}
@@ -187,13 +253,65 @@ func ResolveRepositoryIdentity(r Repository, opts RepositoryIdentityOptions) Rep
 		identity.WebURL = "https://github.com/" + primary.path
 	case HostingProviderCodeup:
 		identity.WebURL = "https://codeup.aliyun.com/" + primary.path
+	case HostingProviderGongfeng:
+		identity.WebURL = "https://" + primary.host + "/" + primary.path
 	default:
 		if primary.scheme == "http" || primary.scheme == "https" {
 			identity.WebURL = primary.scheme + "://" + primary.host + "/" + primary.path
 		}
 	}
-	identity.IssueSync, identity.PullRequests = repositoryCapabilities(provider, opts)
+	identity.IssueSync, identity.PullRequests = repositoryCapabilities(provider, identityAPIOptions(r, opts))
 	return identity
+}
+
+// gongfengIdentityPath accepts a legacy Gongfeng project id, which may be a
+// group/repository path or an older single-segment id.
+func gongfengIdentityPath(raw string) (string, bool) {
+	if path := normalizeGongfengProjectPath(raw); path != "" {
+		return path, true
+	}
+	if path := strings.TrimSpace(raw); IsSafeGongfengProjectID(path) && !strings.Contains(path, "..") {
+		return path, true
+	}
+	return "", false
+}
+
+func gongfengIdentity(path string, opts RepositoryIdentityOptions) RepositoryIdentity {
+	host := GongfengRepositoryHost()
+	identity := RepositoryIdentity{
+		Provider: HostingProviderGongfeng,
+		Host:     host,
+		Path:     path,
+		WebURL:   "https://" + host + "/" + path,
+	}
+	identity.IssueSync, identity.PullRequests = repositoryCapabilities(HostingProviderGongfeng, opts)
+	return identity
+}
+
+// sameRepositoryReference compares two URLs for the same repository. GitHub
+// owner and repository names are case-insensitive; other forges keep the
+// stored spelling.
+func sameRepositoryReference(a, b repositoryReference) bool {
+	if a.host != b.host {
+		return false
+	}
+	if a.host == "github.com" {
+		return strings.EqualFold(a.path, b.path)
+	}
+	return a.path == b.path
+}
+
+// identityAPIOptions combines the project owner's credential presence with the
+// permission result recorded when the repository was saved.
+func identityAPIOptions(r Repository, opts RepositoryIdentityOptions) RepositoryIdentityOptions {
+	if opts.GitHubAPI != RepositoryAPIAccessConfigured {
+		return opts
+	}
+	switch r.GitHubAPIAccess {
+	case RepositoryAPIAccessConfigured, RepositoryAPIAccessInsufficient, RepositoryAPIAccessUnverified:
+		opts.GitHubAPI = r.GitHubAPIAccess
+	}
+	return opts
 }
 
 // RepositoryTrackerProject returns the adapter project key ("github:owner/repo")
@@ -218,6 +336,9 @@ func repositoryCapabilities(provider HostingProvider, opts RepositoryIdentityOpt
 		state, reason := githubAPICapability(opts.GitHubAPI)
 		return RepositoryCapability{State: state, Connector: "github", Reason: reason},
 			RepositoryCapability{State: state, Connector: "github", Reason: reason}
+	case HostingProviderGongfeng:
+		capability := RepositoryCapability{State: CapabilityAvailable, Connector: "gongfeng", Reason: "工单与 PR 沿用现有工蜂连接器；平台按仓库标识同步"}
+		return capability, capability
 	case HostingProviderCodeup:
 		return RepositoryCapability{
 				State:     CapabilityNeedsBinding,
@@ -241,6 +362,8 @@ func githubAPICapability(access RepositoryAPIAccess) (CapabilityState, string) {
 		return CapabilityAvailable, ""
 	case RepositoryAPIAccessInsufficient:
 		return CapabilityNeedsCredentials, "GitHub 访问令牌没有读取该仓库的权限"
+	case RepositoryAPIAccessUnverified:
+		return CapabilityUnverified, "保存时未能完成 GitHub 权限校验（网络或超时）；凭据已配置，同步时会再次校验"
 	default:
 		return CapabilityNeedsCredentials, "项目 Owner 未配置 GitHub 访问令牌；SSH 密钥不能代替 GitHub API 凭据"
 	}

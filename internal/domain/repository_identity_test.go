@@ -148,6 +148,94 @@ func TestRepositoryIdentityAddressMatrix(t *testing.T) {
 	}
 }
 
+// TestStoredLegacyGitHubRowsIgnoreBrowseWebURL covers rows written before the
+// resolver existed: the clone URL or legacy project id is the identity, and a
+// /tree/main web URL or a case-only difference must not drop them to manual.
+func TestStoredLegacyGitHubRowsIgnoreBrowseWebURL(t *testing.T) {
+	cases := []struct {
+		name       string
+		repository Repository
+		path       string
+	}{
+		{
+			name: "web tree URL does not conflict with legacy project id",
+			repository: Repository{
+				ID: "repo-legacy-tree", Provider: "github",
+				GongfengProjectID: "github:example/repo",
+				CloneURL:          "https://github.com/example/repo",
+				WebURL:            "https://github.com/example/repo/tree/main",
+			},
+			path: "example/repo",
+		},
+		{
+			name: "case-only legacy and clone difference resolves",
+			repository: Repository{
+				ID: "repo-legacy-case", Provider: "github",
+				GongfengProjectID: "github:Example/Repo",
+				CloneURL:          "git@github.com:example/repo.git",
+				WebURL:            "https://github.com/example/repo/tree/main",
+			},
+			path: "Example/Repo",
+		},
+		{
+			name: "conflicting stored web URL is ignored for identity",
+			repository: Repository{
+				ID: "repo-legacy-conflict", Provider: "github",
+				GongfengProjectID: "github:example/repo",
+				CloneURL:          "https://github.com/example/repo.git",
+				WebURL:            "https://github.com/other/repo",
+			},
+			path: "example/repo",
+		},
+		{
+			name: "case-only clone and web difference without legacy id",
+			repository: Repository{
+				ID: "repo-clone-case", Provider: "ssh",
+				CloneURL: "git@github.com:Example/Repo.git",
+				WebURL:   "https://github.com/example/repo/tree/main",
+			},
+			path: "Example/Repo",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			identity := ResolveRepositoryIdentity(c.repository, RepositoryIdentityOptions{})
+			if identity.Provider != HostingProviderGitHub || identity.Path != c.path {
+				t.Fatalf("identity = %+v, want github %q", identity, c.path)
+			}
+			if _, ok := RepositoryTrackerProject(c.repository); !ok {
+				t.Fatalf("%+v must keep syncing as GitHub", c.repository)
+			}
+		})
+	}
+}
+
+func TestGongfengRowsResolveManagedCapability(t *testing.T) {
+	repository := Repository{
+		ID: "repo-gongfeng", Provider: "gongfeng", GongfengProjectID: "group/repo",
+		CloneURL: "https://git.example.com/group/repo.git",
+		WebURL:   "https://git.example.com/group/repo",
+	}
+	identity := ResolveRepositoryIdentity(repository, RepositoryIdentityOptions{})
+	if identity.Provider != HostingProviderGongfeng || identity.Path != "group/repo" {
+		t.Fatalf("gongfeng identity = %+v", identity)
+	}
+	if identity.IssueSync.State != CapabilityAvailable || identity.IssueSync.Connector != "gongfeng" {
+		t.Fatalf("gongfeng issues = %+v", identity.IssueSync)
+	}
+	if identity.PullRequests.State != CapabilityAvailable || identity.PullRequests.Connector != "gongfeng" {
+		t.Fatalf("gongfeng pulls = %+v", identity.PullRequests)
+	}
+
+	conflict := Repository{
+		ID: "repo-gongfeng-conflict", Provider: "gongfeng", GongfengProjectID: "group/repo",
+		CloneURL: "git@codeup.aliyun.com:group/repo.git",
+	}
+	if identity := ResolveRepositoryIdentity(conflict, RepositoryIdentityOptions{}); identity.Provider != "" {
+		t.Fatalf("gongfeng row with a Codeup clone auto-matched: %+v", identity)
+	}
+}
+
 func TestRepositoryIdentityCapabilities(t *testing.T) {
 	github := Repository{Provider: "ssh", CloneURL: "git@github.com:owner/repo.git"}
 	for _, c := range []struct {
