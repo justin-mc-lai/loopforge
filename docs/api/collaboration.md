@@ -53,11 +53,15 @@ curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X PUT \
 
 ### `GET /api/repositories/{id}`
 
-返回一个脱敏后的 `Repository`；不存在返回 `404 {"error":"repository not found"}`。
+返回一个脱敏后的 `Repository`；不存在返回 `404 {"error":"repository not found"}`。默认响应保持精简；传 `includeIdentity=1` 时额外返回 `identity`（托管平台、规范主机、仓库路径与 `issueSync` / `pullRequests` 能力状态）。
+
+### `POST /api/repositories/identity`
+
+只读预览贴入的仓库地址，不保存仓库。请求体可带 `projectId`、`repoUrl`、`provider` 等字段，返回 `RepositoryIdentity`。能力状态由服务端计算，前端不根据 URL 子串判断。GitHub 凭据不可用时返回 `needs_credentials`；Codeup 返回 `needs_binding`（云效组织/空间需另行绑定，不会自动同步）；未知主机返回 `unsupported`。
 
 ### `POST|PUT /api/repositories`
 
-新建或按 `id` 更新。`projectId` 必填，可用 `repoUrl` 粘贴仓库地址。平台识别 GitHub 和部署适配器；其他 HTTPS 地址使用 `https`，显式 SSH 地址使用 `ssh`，不转换传输协议。`name` 可从地址推断，`defaultBranch` 默认 `main`，`id` 为空时服务生成。凭据通过 `/api/users/{id}/git-http-credentials` 或 `/api/users/{id}/git-ssh-keys` 管理。HTTPS 使用标准 Git credential helper；SSH 密钥可克隆和推送，创建 PR/MR 仍需要托管平台的访问令牌，由 Agent 节点完成。成功 `200` 返回仓库；校验失败 `400`。
+新建或按 `id` 更新。`projectId` 必填，可用 `repoUrl` 粘贴仓库地址。平台识别 GitHub 和部署适配器；其他 HTTPS 地址使用 `https`，显式 SSH 地址使用 `ssh`，不转换传输协议。GitHub SSH 保留原 SSH clone URL，同时返回 `identity`，SSH 密钥与 GitHub API 凭据独立。`name` 可从地址推断，`defaultBranch` 默认 `main`，`id` 为空时服务生成。凭据通过 `/api/users/{id}/git-http-credentials` 或 `/api/users/{id}/git-ssh-keys` 管理。HTTPS 使用标准 Git credential helper；SSH 密钥可克隆和推送，创建 PR/MR 仍需要托管平台的访问令牌，由 Agent 节点完成。成功 `200` 返回仓库；校验失败 `400`。
 
 ```bash
 curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X POST \

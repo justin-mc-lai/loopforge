@@ -2134,6 +2134,12 @@ paths:
     get:
       tags: [Repositories]
       operationId: getRepository
+      parameters:
+        - name: includeIdentity
+          in: query
+          required: false
+          schema: {type: boolean}
+          description: Include the computed hosting identity and tracker capability states.
       responses:
         "200":
           $ref: "#/components/responses/Repository"
@@ -2141,6 +2147,36 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/repositories/identity:
+    post:
+      tags: [Repositories]
+      operationId: previewRepositoryIdentity
+      description: Resolve hosting identity and capability states for a pasted reference without saving a repository.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                projectId: {type: string}
+                repoUrl: {type: string}
+                url: {type: string}
+                provider: {type: string}
+                cloneUrl: {type: string}
+                webUrl: {type: string}
+                gongfengProjectId: {type: string}
+      responses:
+        "200":
+          description: Computed repository identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryIdentity"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/issues:
     get:
       tags: [Issues]
@@ -5592,6 +5628,10 @@ components:
           type: string
         workBranchNaming:
           $ref: "#/components/schemas/WorkBranchNaming"
+        identity:
+          $ref: "#/components/schemas/RepositoryIdentity"
+          readOnly: true
+          description: Present on save responses, bootstrap, and single reads with includeIdentity=1.
         createdAt:
           type: string
           format: date-time
@@ -5600,6 +5640,38 @@ components:
           type: string
           format: date-time
           readOnly: true
+    RepositoryIdentity:
+      type: object
+      readOnly: true
+      description: Hosting identity and tracker capabilities computed from the stored repository; never stored.
+      properties:
+        provider:
+          type: string
+          enum: [github, codeup]
+        host:
+          type: string
+          example: github.com
+        path:
+          type: string
+          example: owner/repo
+        webUrl:
+          type: string
+          format: uri
+        issueSync:
+          $ref: "#/components/schemas/RepositoryCapability"
+        pullRequests:
+          $ref: "#/components/schemas/RepositoryCapability"
+    RepositoryCapability:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [available, needs_credentials, needs_binding, unsupported]
+        connector:
+          type: string
+          example: github
+        reason:
+          type: string
     WorkBranchNaming:
       type: object
       description: Naming settings for newly created SOP work branches. Repositories without settings use the feature/ prefix.
