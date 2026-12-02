@@ -312,12 +312,14 @@ type assetVersionRow struct {
 func (assetVersionRow) TableName() string { return "asset_versions" }
 
 type runAssetPinRow struct {
-	RunID     string     `gorm:"column:run_id;primaryKey;size:64"`
-	AssetKind string     `gorm:"column:asset_kind;primaryKey;size:16"`
-	AssetID   string     `gorm:"column:asset_id;primaryKey;size:128"`
-	Version   int        `gorm:"column:version"`
-	Hash      string     `gorm:"column:hash;size:32"`
-	Created   *time.Time `gorm:"column:created_at"`
+	RunID     string `gorm:"column:run_id;primaryKey;size:64"`
+	AssetKind string `gorm:"column:asset_kind;primaryKey;size:16"`
+	AssetID   string `gorm:"column:asset_id;primaryKey;size:128"`
+	Version   int    `gorm:"column:version"`
+	// Hash is 64 characters for a capability package manifest hash. Evolution
+	// content hashes stay 16 characters; migration 051 widens this column.
+	Hash    string     `gorm:"column:hash;size:64"`
+	Created *time.Time `gorm:"column:created_at"`
 }
 
 func (runAssetPinRow) TableName() string { return "run_asset_pins" }

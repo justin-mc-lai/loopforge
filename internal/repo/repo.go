@@ -84,7 +84,14 @@ type CatalogRepo struct {
 	*deps
 	projects      *ProjectsRepo
 	notifications *NotificationsRepo
+	packages      *CapabilityPackagesRepo
 	*BotInteractionsRepo
+}
+
+// CapabilityPackagesRepo owns capability packages, their immutable versions
+// and the version payload files.
+type CapabilityPackagesRepo struct {
+	*deps
 }
 
 // ProjectsRepo owns projects and their members.
@@ -201,6 +208,7 @@ type Store struct {
 	*NotificationsRepo
 	*BotInteractionsRepo
 	*EvolutionRepo
+	*CapabilityPackagesRepo
 }
 
 // newStore wires the shared deps and every cross-domain pointer. Domains have
@@ -219,7 +227,8 @@ func newStore(db *gorm.DB) *Store {
 	s.TasksRepo = &TasksRepo{deps: d}
 	s.NotificationsRepo = &NotificationsRepo{deps: d, users: s.UsersRepo, projects: s.ProjectsRepo, interactions: s.BotInteractionsRepo}
 	s.AssistantRepo.notifications = s.NotificationsRepo
-	s.CatalogRepo = &CatalogRepo{deps: d, projects: s.ProjectsRepo, notifications: s.NotificationsRepo}
+	s.CapabilityPackagesRepo = &CapabilityPackagesRepo{deps: d}
+	s.CatalogRepo = &CatalogRepo{deps: d, projects: s.ProjectsRepo, notifications: s.NotificationsRepo, packages: s.CapabilityPackagesRepo}
 	s.IssuesRepo = &IssuesRepo{deps: d, projects: s.ProjectsRepo, users: s.UsersRepo, tasks: s.TasksRepo}
 	s.NotificationsRepo.issues = s.IssuesRepo
 	s.RunnersRepo = &RunnersRepo{deps: d, projects: s.ProjectsRepo}
