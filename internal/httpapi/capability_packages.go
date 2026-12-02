@@ -94,14 +94,29 @@ func (h *capabilityPackagesHandlers) importPackage(c *gin.Context) {
 	if !decodeLimit(c, &in, capabilityPackageImportBodyLimit) {
 		return
 	}
+	in.Package.ID = strings.TrimSpace(in.Package.ID)
 	in.Package.ProjectID = strings.TrimSpace(in.Package.ProjectID)
-	if !h.canWriteCapabilityPackage(c, in.Package.ProjectID) {
-		return
-	}
-	if in.Package.ProjectID != "" {
-		if _, ok := h.repo.Project(in.Package.ProjectID); !ok {
-			c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
+	// An existing package keeps its stored owner. Authorizing the body's
+	// projectId would let a writer of any project re-own a platform-shared or
+	// foreign package by importing a new version into it.
+	existing, exists := h.repo.CapabilityPackage(in.Package.ID)
+	if exists {
+		if existing.ProjectID != in.Package.ProjectID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "能力包归属不能通过导入改变，只有当前所有者可以写入新版本"})
 			return
+		}
+		if !h.canWriteCapabilityPackage(c, existing.ProjectID) {
+			return
+		}
+	} else {
+		if !h.canWriteCapabilityPackage(c, in.Package.ProjectID) {
+			return
+		}
+		if in.Package.ProjectID != "" {
+			if _, ok := h.repo.Project(in.Package.ProjectID); !ok {
+				c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
+				return
+			}
 		}
 	}
 	if user, ok := h.requestUser(c.Request, true); ok {
