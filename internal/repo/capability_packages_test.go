@@ -276,3 +276,64 @@ func TestAgentCapabilityPackageBindingValidation(t *testing.T) {
 		t.Fatalf("changed binding to disabled package err = %v", err)
 	}
 }
+
+// Ownership is written when the package first enters the store. A direct repo
+// import cannot move it, so the HTTP authorization pre-check is not the only
+// guard: a concurrent or non-HTTP importer cannot claim someone else's
+// package or release a project package into the shared namespace.
+func TestCapabilityPackageImportCannotMoveOwner(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		firstOwner   string
+		claimedOwner string
+	}{
+		{name: "move to another project", firstOwner: "proj-a", claimedOwner: "proj-b"},
+		{name: "claim a shared package", firstOwner: "", claimedOwner: "proj-a"},
+		{name: "release a project package to shared", firstOwner: "proj-a", claimedOwner: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := OpenTest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(st.Close)
+			pkg, version, files := capabilityTestVersion(t, 1, map[string]domain.CapabilityPackageUpload{
+				"skills/a/SKILL.md": {Content: "# v1"},
+			})
+			pkg.ProjectID = tc.firstOwner
+			if err := st.ImportCapabilityPackage(pkg, version, files); err != nil {
+				t.Fatal(err)
+			}
+
+			moved, movedVersion, movedFiles := capabilityTestVersion(t, 2, map[string]domain.CapabilityPackageUpload{
+				"skills/a/SKILL.md": {Content: "# v2"},
+			})
+			moved.ProjectID = tc.claimedOwner
+			err = st.ImportCapabilityPackage(moved, movedVersion, movedFiles)
+			if !errors.Is(err, ErrCapabilityPackageOwnerMismatch) {
+				t.Fatalf("owner move err = %v", err)
+			}
+			stored, ok := st.CapabilityPackage(pkg.ID)
+			if !ok || stored.ProjectID != tc.firstOwner || stored.LatestVersion != 1 {
+				t.Fatalf("rejected import changed the package: %+v ok=%v", stored, ok)
+			}
+			if _, exists := st.CapabilityPackageVersion(pkg.ID, 2); exists {
+				t.Fatal("rejected import stored version 2")
+			}
+
+			// The same owner may still add a version, so the guard rejects
+			// ownership moves only, not imports into an owned package.
+			same, sameVersion, sameFiles := capabilityTestVersion(t, 2, map[string]domain.CapabilityPackageUpload{
+				"skills/a/SKILL.md": {Content: "# v2"},
+			})
+			same.ProjectID = tc.firstOwner
+			if err := st.ImportCapabilityPackage(same, sameVersion, sameFiles); err != nil {
+				t.Fatalf("same-owner import err = %v", err)
+			}
+			stored, _ = st.CapabilityPackage(pkg.ID)
+			if stored.ProjectID != tc.firstOwner || stored.LatestVersion != 2 {
+				t.Fatalf("same-owner import = %+v", stored)
+			}
+		})
+	}
+}

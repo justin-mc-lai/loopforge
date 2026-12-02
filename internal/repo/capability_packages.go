@@ -19,6 +19,12 @@ var ErrCapabilityPackageVersionExists = errors.New("capability package version a
 // treating a payload read failure as a missing version.
 var ErrCapabilityPackageVersionNotFound = errors.New("capability package version not found")
 
+// ErrCapabilityPackageOwnerMismatch rejects an import that would move an
+// existing package to another project. Ownership is written once, when the
+// package first enters the store, and the version transaction never rewrites
+// it, so a concurrent or non-HTTP importer cannot claim someone else's package.
+var ErrCapabilityPackageOwnerMismatch = errors.New("capability package owner cannot change")
+
 type capabilityPackageRow struct {
 	ID            string     `gorm:"column:id;primaryKey;size:64"`
 	ProjectID     string     `gorm:"column:project_id;size:64;index:idx_capability_packages_project"`
@@ -139,13 +145,15 @@ func (r *CapabilityPackagesRepo) ImportCapabilityPackage(pkg domain.CapabilityPa
 			return fmt.Errorf("capability package read: %w", err)
 		default:
 			stored := capabilityPackageFromRow(existing)
+			if owner := strings.TrimSpace(pkg.ProjectID); owner != strings.TrimSpace(stored.ProjectID) {
+				return fmt.Errorf("%w: %s is owned by %q, import requested %q", ErrCapabilityPackageOwnerMismatch, pkg.ID, stored.ProjectID, owner)
+			}
 			pkg.CreatedAt = stored.CreatedAt
 			pkg.Disabled = stored.Disabled
 			if stored.LatestVersion > pkg.LatestVersion {
 				pkg.LatestVersion = stored.LatestVersion
 			}
 			if err := tx.Model(&capabilityPackageRow{}).Where("id = ?", pkg.ID).Updates(map[string]any{
-				"project_id":     strings.TrimSpace(pkg.ProjectID),
 				"latest_version": pkg.LatestVersion,
 				"payload":        mustJSON(pkg),
 				"updated_at":     timePtr(pkg.UpdatedAt),
