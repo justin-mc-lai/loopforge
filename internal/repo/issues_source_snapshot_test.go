@@ -320,6 +320,34 @@ func TestLegacyIssueSyncBehaviorIsUnchanged(t *testing.T) {
 	}
 }
 
+func TestDeleteIssueRemovesSourceLink(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	snapshot := repoSourceSnapshot("github", "org-a", "repo-a", "4001", "Delete me")
+	issue := domain.Issue{ID: "iss-delete-link", ProjectID: "platform", Title: "Delete me", Source: "github", SourceSnapshot: &snapshot}
+	if err := s.PutSyncedIssue(issue); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := snapshot.Key()
+	if err := s.DeleteIssue(issue.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.IssueSourceLink(issue.ID); ok {
+		t.Fatal("deleted issue left its source link behind")
+	}
+	if _, ok := s.IssueBySourceKey(key); ok {
+		t.Fatal("deleted issue still resolves through its old key")
+	}
+	// The freed key can be imported again without a conflict.
+	if err := s.PutSyncedIssue(issue); err != nil {
+		t.Fatalf("re-import after delete: %v", err)
+	}
+}
+
 func TestPutIssueSourceLinkRejectsInvalidAndPreservesCreatedAt(t *testing.T) {
 	s, err := OpenTest()
 	if err != nil {
@@ -329,6 +357,9 @@ func TestPutIssueSourceLinkRejectsInvalidAndPreservesCreatedAt(t *testing.T) {
 
 	if err := s.PutIssueSourceLink(domain.IssueSourceLink{IssueID: "iss-x"}); err == nil {
 		t.Fatal("link without a source key must be rejected")
+	}
+	if err := s.PutIssue(domain.Issue{ID: "iss-x", ProjectID: "platform", Title: "Link target"}); err != nil {
+		t.Fatal(err)
 	}
 	link := domain.IssueSourceLink{
 		IssueID: "iss-x",

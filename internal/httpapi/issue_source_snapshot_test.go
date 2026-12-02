@@ -162,6 +162,9 @@ func TestIssueDetailReturnsSourceSnapshotAndExecutionOwner(t *testing.T) {
 	if got.Description != snapshot.Description {
 		t.Fatalf("detail description = %+v", got.Description)
 	}
+	if !got.IntakeAt.Equal(snapshot.IntakeAt) || !got.SyncedAt.Equal(snapshot.SyncedAt) {
+		t.Fatalf("detail intake/synced times = %s / %s", got.IntakeAt, got.SyncedAt)
+	}
 	if got.CommentCount == nil || *got.CommentCount != 5 || got.AttachmentCount != nil {
 		t.Fatalf("detail counts = %v / %v", got.CommentCount, got.AttachmentCount)
 	}
@@ -170,6 +173,11 @@ func TestIssueDetailReturnsSourceSnapshotAndExecutionOwner(t *testing.T) {
 	}
 	if state, ok := got.Coverage(domain.SourceFieldModifier); !ok || state != domain.SourceCoverageUnavailable {
 		t.Fatalf("detail coverage modifier = %q/%v", state, ok)
+	}
+	for _, field := range got.Fields {
+		if field.Field == domain.SourceFieldModifier && field.Detail != "permission denied" {
+			t.Fatalf("detail coverage detail = %q", field.Detail)
+		}
 	}
 	if detail.SourceLink == nil {
 		t.Fatal("detail response has no sourceLink")
@@ -207,7 +215,7 @@ func TestIssueDetailReturnsSourceSnapshotAndExecutionOwner(t *testing.T) {
 	if code := getJSON(t, client, server.URL+"/api/issues?projectId=platform&limit=50&includeSourceSnapshot=1", &optedIn); code != http.StatusOK {
 		t.Fatalf("opt-in list status = %d", code)
 	}
-	if len(optedIn.Items) != 1 || optedIn.Items[0].SourceSnapshot == nil {
+	if len(optedIn.Items) != 1 || optedIn.Items[0].SourceSnapshot == nil || optedIn.Items[0].SourceSnapshot.People.Assignee == nil {
 		t.Fatalf("opt-in list did not include the snapshot: %+v", optedIn.Items)
 	}
 	if optedIn.Items[0].SourceSnapshot.People.Assignee.ExternalID != "ext-user-42" || optedIn.Items[0].AssigneeUserID != 7 {

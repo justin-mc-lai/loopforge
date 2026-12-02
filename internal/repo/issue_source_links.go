@@ -57,6 +57,9 @@ func (r *IssuesRepo) PutIssueSourceLink(link domain.IssueSourceLink) error {
 	if !link.IssueSourceKey.Valid() {
 		return errors.New("issue source link: provider, workItemType and externalId are required")
 	}
+	if _, ok := r.Issue(link.IssueID); !ok {
+		return ErrIssueNotFound
+	}
 	now := time.Now().UTC()
 	if link.CreatedAt.IsZero() {
 		link.CreatedAt = now
