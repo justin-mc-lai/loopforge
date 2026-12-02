@@ -47,6 +47,8 @@ function repoIdentityHTML(identity){
 }
 function renderRepoIdentity(identity,error){
   const box=$('#repoDrawerIdentity');if(!box)return;
+  const picker=$('#repoDrawerForm [data-github-repositories]');
+  if(picker)picker.hidden=!!identity&&identity.provider!=='github';
   const html=error?`<p class="repo-cap-error">${escapeHTML(error)}</p>`:repoIdentityHTML(identity);
   box.hidden=!html;
   box.innerHTML=html;
