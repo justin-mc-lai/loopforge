@@ -154,9 +154,6 @@ func (h issuesHandlers) issues(c *gin.Context) {
 		h.tasks.syncTasks()
 		includeSnapshot := issueListIncludesSourceSnapshot(c)
 		loaded := h.repo.Issues()
-		if includeSnapshot {
-			loaded = h.repo.IssuesWithSourceSnapshots()
-		}
 		items := filterIssues(loaded, issueListQuery{
 			ProjectID: strings.TrimSpace(c.Query("projectId")),
 			Status:    strings.TrimSpace(c.Query("status")),
@@ -173,7 +170,31 @@ func (h issuesHandlers) issues(c *gin.Context) {
 			}
 			items = visible
 		}
+		// Load snapshots only for the rows this response returns, never for the
+		// whole table. A decode failure is a 500, not a silently lean row.
+		attachSnapshots := func(issues []domain.Issue) ([]domain.Issue, error) {
+			if !includeSnapshot || len(issues) == 0 {
+				return issues, nil
+			}
+			ids := make([]string, 0, len(issues))
+			for _, item := range issues {
+				ids = append(ids, item.ID)
+			}
+			snapshots, err := h.repo.SourceSnapshotsFor(ids)
+			if err != nil {
+				return nil, err
+			}
+			for i := range issues {
+				issues[i].SourceSnapshot = snapshots[issues[i].ID]
+			}
+			return issues, nil
+		}
 		if _, ok := c.GetQuery("limit"); !ok {
+			items, err := attachSnapshots(items)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, map[string]string{"error": "读取来源快照失败: " + err.Error()})
+				return
+			}
 			views, err := h.issueDeletionViews(items)
 			if err != nil {
 				respond(c, err)
@@ -215,6 +236,11 @@ func (h issuesHandlers) issues(c *gin.Context) {
 		page := items[offset:end]
 		if page == nil {
 			page = []domain.Issue{}
+		}
+		page, err = attachSnapshots(page)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, map[string]string{"error": "读取来源快照失败: " + err.Error()})
+			return
 		}
 		views, err := h.issueDeletionViews(page)
 		if err != nil {
