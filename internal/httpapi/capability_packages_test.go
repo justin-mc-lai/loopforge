@@ -384,10 +384,20 @@ func TestCapabilityPackageProjectWriterCannotHijackStoredOwner(t *testing.T) {
 		}
 	}
 
+	// Sending the stored foreign projectId still fails: the caller is not a
+	// writer of that project, so the stored-owner branch also rejects.
+	rec, raw := importAs("pkg-foreign", "proj-foreign", 2)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("foreign project-id import status = %d body = %s", rec.Code, raw)
+	}
+	if stored, _ := env.store.CapabilityPackage("pkg-foreign"); stored.ProjectID != "proj-foreign" || stored.LatestVersion != 1 {
+		t.Fatalf("foreign package mutated by matching projectId: %+v", stored)
+	}
+
 	// Positive control: the same writer may add a version to their own
 	// project package, so the rejections above are authorization, not a
 	// blanket denial of this user.
-	rec, raw := importAs("pkg-own", "proj-writer", 2)
+	rec, raw = importAs("pkg-own", "proj-writer", 2)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("own package import status = %d body = %s", rec.Code, raw)
 	}
