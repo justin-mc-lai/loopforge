@@ -245,6 +245,132 @@ func TestSyncDescriptionFollowsCoverageReadState(t *testing.T) {
 	}
 }
 
+// A legacy issue has no stored snapshot when the first snapshot-bearing sync
+// arrives, so the stored-snapshot hash checks cannot apply. An unread body is
+// still an unread body: absent, unavailable and unsupported keep the local
+// description on that first snapshot too. A successful read with a new hash
+// still replaces it.
+func TestFirstSnapshotSyncKeepsLegacyDescription(t *testing.T) {
+	cases := []struct {
+		name       string
+		state      domain.SourceCoverage
+		value      domain.SourceDescription
+		sourceBody string
+		want       string
+	}{
+		{
+			name: "unavailable keeps local", state: domain.SourceCoverageUnavailable,
+			value: domain.SourceDescription{}, sourceBody: "", want: "legacy body",
+		},
+		{
+			name: "absent keeps local", state: domain.SourceCoverageAbsent,
+			value: domain.SourceDescription{}, sourceBody: "", want: "legacy body",
+		},
+		{
+			name: "unsupported keeps local", state: domain.SourceCoverageUnsupported,
+			value: domain.SourceDescription{}, sourceBody: "", want: "legacy body",
+		},
+		{
+			name: "present changed hash accepts source", state: domain.SourceCoveragePresent,
+			value:      domain.SourceDescription{Format: "markdown", ContentHash: "sha256:changed"},
+			sourceBody: "source body", want: "source body",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := OpenTest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+
+			issue := domain.Issue{
+				ID: "iss-legacy-first-snapshot", ProjectID: "platform", Title: "Legacy",
+				Description: "legacy body", Status: "in_progress", Source: "tapd",
+			}
+			if err := s.PutIssue(issue); err != nil {
+				t.Fatal(err)
+			}
+
+			incoming := repoSourceSnapshot("tapd", "org-a", "space-a", "7201", "Legacy v2")
+			incoming.Description = tc.value
+			for i := range incoming.Fields {
+				if incoming.Fields[i].Field == domain.SourceFieldDescription {
+					incoming.Fields[i].State = tc.state
+				}
+			}
+			if err := s.PutSyncedIssue(domain.Issue{
+				ID: issue.ID, ProjectID: "platform", Title: "Legacy v2", Description: tc.sourceBody,
+				Source: "tapd", SourceSnapshot: &incoming,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			stored, ok := s.Issue(issue.ID)
+			if !ok {
+				t.Fatal("issue disappeared")
+			}
+			if stored.Description != tc.want {
+				t.Fatalf("description=%q, want %q for coverage %s", stored.Description, tc.want, tc.state)
+			}
+			if stored.SourceSnapshot == nil || stored.SourceSnapshot.ExternalID != "7201" {
+				t.Fatalf("first snapshot sync did not store the snapshot: %+v", stored.SourceSnapshot)
+			}
+			if _, ok := s.IssueSourceLink(issue.ID); !ok {
+				t.Fatal("first snapshot sync did not write the stable link")
+			}
+			if stored.Status != "in_progress" {
+				t.Fatalf("first snapshot sync changed the local status: %q", stored.Status)
+			}
+		})
+	}
+}
+
+// A corrupt snapshot row is a read failure, not "this issue has no snapshot".
+// The contract keeps sourceSnapshot and sourceLink in one lifetime, so the
+// ordinary write path must fail instead of deleting the snapshot row and
+// leaving the link orphaned.
+func TestPatchIssueOnCorruptSnapshotRowKeepsSnapshotAndLink(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	snapshot := repoSourceSnapshot("github", "org-a", "repo-a", "7301", "Corrupt")
+	issue := domain.Issue{
+		ID: "iss-corrupt-snapshot", ProjectID: "platform", Title: "Corrupt",
+		Description: "body", Source: "github", SourceSnapshot: &snapshot,
+	}
+	if err := s.PutSyncedIssue(issue); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Model(&issueSourceSnapshotRow{}).Where("issue_id = ?", issue.ID).Update("payload", []byte("{not-json")).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SourceSnapshotStrict(issue.ID); err == nil {
+		t.Fatal("setup: corrupt snapshot row still decoded")
+	}
+
+	if _, err := s.PatchIssue(issue.ID, func(i *domain.Issue) error {
+		i.Title = "Patched"
+		return nil
+	}); err == nil {
+		t.Fatal("PatchIssue over a corrupt snapshot row succeeded; the pair must fail together, not split")
+	}
+
+	var rows int64
+	if err := s.DB.Model(&issueSourceSnapshotRow{}).Where("issue_id = ?", issue.ID).Count(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("PatchIssue deleted the snapshot row: %d rows left", rows)
+	}
+	if _, ok := s.IssueSourceLink(issue.ID); !ok {
+		t.Fatal("PatchIssue removed the stable link")
+	}
+}
+
 // external_id keeps its case. The runtime check runs on the sqlite test store
 // (binary text comparison); the schema guards document the MySQL column
 // collation that makes the same distinction hold in production. MySQL

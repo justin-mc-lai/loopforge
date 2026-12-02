@@ -93,8 +93,8 @@ yunxiao  / org-100     / space-200    / bug   / abc-def
   - 本地 `Status`、`CloseSource`、`AutomationState`、`AssigneeType/ID/UserID`、`Clarification` 不被覆盖。
   - 本地仓库选择（`RepositoryID/RepositoryIDs/RepositoryBranches/BaseBranch`）、`WorkflowID`、`PlaybookID`、`SOPBindings`、`Kind`、`Priority`、`ExternalRef` 在传入值为空/缺省时保留。
   - 交付记录（`DeliveryState/DeliveryMRURL/DeliveryMRState/DeliveryMRs/DeliveryUpdatedAt`）在传入值为空/缺省时保留。
-  - 传入 `SourceSnapshot == nil` 时保留已存快照和本地描述；有已存快照时，只有正文覆盖状态为 `present` 或 `empty` 且来源哈希变化才替换描述。`absent`、`unavailable`、`unsupported` 一律保留本地正文，详情读取失败不得用空值覆盖。
-  - 显式替换为非空快照才更新快照；显式清空快照只能走 `ClearIssueSource`，普通 `PutIssue` 和 `PutSyncedIssue` 的 nil 快照都表示“保留”。
+  - 传入 `SourceSnapshot == nil` 时保留已存快照和本地描述；有已存快照时，只有正文覆盖状态为 `present` 或 `empty` 且来源哈希变化才替换描述；`absent`、`unavailable`、`unsupported` 一律保留本地正文，不论是否已有快照。旧工单收到首个快照时同样按覆盖规则处理：没有已存快照只代表没有可比的旧哈希，不代表可以拿未知正文覆盖本地描述。详情读取失败不得用空值覆盖。
+  - 显式替换为非空快照才更新快照；显式清空快照只能走 `ClearIssueSource`，普通 `PutIssue` 和 `PutSyncedIssue` 的 nil 快照都表示“保留”。已存快照行读取或解码失败时，普通写入报错而不是删掉快照只留下链接。
 - 旧工单（没有快照、没有链接）走原有路径，标题/正文刷新与本地状态保护保持今天的行为。
 
 ## 后续 PR 的消费方式

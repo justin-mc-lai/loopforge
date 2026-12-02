@@ -342,6 +342,15 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 	if existingOnly && !ok {
 		return v, ErrIssueNotFound
 	}
+	if ok && !fromSync && v.SourceSnapshot == nil {
+		// Issue() reports an unreadable stored snapshot as absent. On the
+		// ordinary write path that nil would delete the snapshot row and leave
+		// the link orphaned, so surface the read failure instead. The pair
+		// lives and dies together; clearing is explicit: ClearIssueSource.
+		if _, err := r.SourceSnapshotStrict(v.ID); err != nil {
+			return v, err
+		}
+	}
 	preserveStatus := fromSync && ok
 	if ok {
 		if preserveStatus {
@@ -398,10 +407,11 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 					return v, err
 				}
 				v.SourceSnapshot = &snapshot
-				if old.SourceSnapshot != nil && !sourceDescriptionWasRead(snapshot) {
+				if !sourceDescriptionWasRead(snapshot) {
 					// absent, unavailable and unsupported are not "the source
 					// is empty"; they mean this sync could not read the body.
-					// The local working copy must survive a failed detail read.
+					// The local working copy must survive a failed detail read,
+					// on the first snapshot as on every later one.
 					v.Description = old.Description
 				} else if old.SourceSnapshot != nil && snapshot.Description.ContentHash == old.SourceSnapshot.Description.ContentHash {
 					// Same source body hash means the source did not change, so
