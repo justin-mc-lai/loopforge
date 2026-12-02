@@ -16,6 +16,8 @@
 #                         apply migration 041 while the platform is stopped
 #   ./start.sh dev        build this checkout (compose.dev.yaml) and start it
 #   ./start.sh release    switch a source-built installation back to GHCR
+# Preset releases are never auto-imported by startup; import them explicitly
+# with `agentflow -preset-action import -preset-release <release>`.
 #   ./start.sh            time ghcr.io and ghcr.nju.edu.cn, then pull the faster one
 #   MIRROR=ghcr.io ./start.sh
 #                         pull ghcr.io directly

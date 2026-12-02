@@ -1,0 +1,15 @@
+-- 053: versioned preset releases.
+--
+-- preset_releases is managed by gorm's incremental AutoMigrate in
+-- internal/repo/automigrate.go (allModels), like the capability package
+-- tables from migration 051. On a fresh install and on upgrade, startup
+-- creates the table with its composite primary key
+-- (id, version, manifest_hash). No manual DDL is needed and no data is
+-- migrated or seeded here.
+--
+-- Release rows are insert-only and are written only by the explicit
+-- administrator command:
+--   agentflow -preset-action import -preset-release v1
+-- Re-running that command with the same manifest is a no-op; a different
+-- manifest for the same release version is rejected. A preset never rewrites
+-- a user's copied skills, rules or other catalog assets.

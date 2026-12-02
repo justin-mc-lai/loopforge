@@ -937,7 +937,7 @@ func allModels() []any {
 		knowledgeDocumentUsageRow{},
 		knowledgeUsageEventRow{},
 		evoPolicyRow{}, evoFindingRow{}, evoProposalRow{}, evoAssetGateRow{}, evoQueueRow{}, evoReplayRow{}, assetVersionRow{}, runAssetPinRow{}, evoSignalRow{}, evoSampleRow{}, evoSOPPolicyRow{},
-		capabilityPackageRow{}, capabilityPackageVersionRow{}, capabilityPackageFileRow{},
+		capabilityPackageRow{}, capabilityPackageVersionRow{}, capabilityPackageFileRow{}, presetReleaseRow{},
 		platformSettingsRow{},
 		PlatformGitSSHHost{}, PlatformGitHTTPSHost{}, PlatformGitHTTPHost{},
 	}

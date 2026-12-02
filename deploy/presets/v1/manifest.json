@@ -1,0 +1,43 @@
+{
+  "release": "v1",
+  "version": 1,
+  "upstream": {
+    "provider": "local",
+    "repo": "deploy/presets/v1",
+    "commit": ""
+  },
+  "packages": [
+    {
+      "packageId": "preset-core",
+      "version": 1,
+      "manifestHash": "11a4490ff62cc8f22ead3e0b674b883037a74ae7e9c09dec84b060c7d4808d56",
+      "package": {
+        "name": "Preset Core",
+        "description": "最小预置能力包，提供仓库导航与代码审查占位规则。",
+        "license": "MIT"
+      },
+      "files": [
+        {
+          "path": "packages/preset-core/README.md",
+          "sha256": "adfd9d1f94681607772eb297b6bfbba5af06544fba98cc2e6284844aee56d741",
+          "size": 226,
+          "mode": 420
+        },
+        {
+          "path": "packages/preset-core/rules/preset-review/RULE.md",
+          "sha256": "60edcf7be8bedec018e941b33946fff01468b8982879ccd2eb4386cea4cf698f",
+          "size": 229,
+          "mode": 420
+        },
+        {
+          "path": "packages/preset-core/skills/preset-navigation/SKILL.md",
+          "sha256": "0446b772a287a75a4e1b7496a62c470593a4d99c02e73a660a0977ce4dfe9fe3",
+          "size": 272,
+          "mode": 420
+        }
+      ]
+    }
+  ],
+  "templateIds": [],
+  "roleIds": []
+}

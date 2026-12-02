@@ -51,9 +51,13 @@ const RunAssetKindCapabilityPackage = "capability_package"
 // the skill upload limits; a package is a larger collection, not a bigger
 // single file.
 const (
+	// CapabilityPackageMaxFiles bounds one in-memory package payload. Raising
+	// this from 500 to 1000 lets a full preset fit a package, at the cost of a
+	// larger JSON request body and a longer byte-level integrity scan both on
+	// import and on every status check.
 	CapabilityEntryMaxBytes   int64 = 10 << 20
 	CapabilityPackageMaxBytes int64 = 64 << 20
-	CapabilityPackageMaxFiles       = 500
+	CapabilityPackageMaxFiles       = 1000
 	// CapabilityPackagePathMaxBytes matches capability_package_files.path
 	// VARCHAR(512). MySQL counts characters, so a byte cap is never looser.
 	CapabilityPackagePathMaxBytes = 512
