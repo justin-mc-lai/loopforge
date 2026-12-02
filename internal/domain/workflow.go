@@ -188,7 +188,12 @@ type WorkflowDefinition struct {
 	MetricCategory string `json:"metricCategory,omitempty"`
 	// SOPLane 是受控的角色链标签（产品/前端/后端/修复），一条需求上可并列多条。
 	// 和 MetricCategory 正交：category 回答「需求还是 Bug」，lane 回答「哪条角色链」。
-	SOPLane      string                `json:"sopLane,omitempty"`
+	SOPLane string `json:"sopLane,omitempty"`
+	// RiskSignals declares the high-risk characteristics of this workflow. The
+	// engine turns them into specialized verification gates; it is empty on
+	// ordinary workflows and is frozen into the run snapshot with the rest of
+	// WorkflowDefinition.
+	RiskSignals  RiskSignals           `json:"riskSignals,omitempty"`
 	Generic      bool                  `json:"generic,omitempty"`
 	Requirements []WorkflowRequirement `json:"requirements,omitempty"`
 	// SandboxSnapshot is populated only on Run.WorkflowSnapshot. It freezes
