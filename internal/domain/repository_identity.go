@@ -130,14 +130,14 @@ func ResolveRepositoryIdentity(r Repository, opts RepositoryIdentityOptions) Rep
 		}
 	}
 	if clone := strings.TrimSpace(r.CloneURL); clone != "" {
-		ref, ok := parseRepositoryReference(clone)
+		ref, ok := parseRepositoryReference(StripURLCredentials(clone))
 		if !ok {
 			return repositoryIdentityFailure("仓库克隆地址无法识别")
 		}
 		references = append(references, ref)
 	}
 	if web := strings.TrimSpace(r.WebURL); web != "" {
-		if ref, ok := parseRepositoryReference(web); ok {
+		if ref, ok := parseRepositoryReference(StripURLCredentials(web)); ok {
 			references = append(references, ref)
 		}
 	}

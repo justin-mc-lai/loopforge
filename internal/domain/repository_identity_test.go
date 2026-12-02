@@ -119,6 +119,11 @@ func TestRepositoryIdentityAddressMatrix(t *testing.T) {
 			provider:   HostingProviderGitHub, host: "github.com", path: "owner/repo", web: "https://github.com/owner/repo",
 		},
 		{
+			name:       "legacy row with embedded credentials still resolves",
+			repository: Repository{Provider: "github", GongfengProjectID: "owner/repo", CloneURL: "https://user:secret@github.com/owner/repo.git"},
+			provider:   HostingProviderGitHub, host: "github.com", path: "owner/repo", web: "https://github.com/owner/repo",
+		},
+		{
 			name:       "unknown generic host stays manual",
 			repository: Repository{Provider: "https", CloneURL: "https://git.example.org/team/repo.git"},
 			provider:   "", host: "git.example.org", path: "team/repo", web: "https://git.example.org/team/repo",
@@ -188,6 +193,9 @@ func TestRepositoryTrackerProjectUsesHostingIdentity(t *testing.T) {
 	}
 	if project, ok := RepositoryTrackerProject(Repository{Provider: "github", GongfengProjectID: "github:owner/repo"}); !ok || project != "github:owner/repo" {
 		t.Fatalf("legacy github project = %q %v", project, ok)
+	}
+	if project, ok := RepositoryTrackerProject(Repository{Provider: "github", GongfengProjectID: "owner/repo", CloneURL: "https://user:secret@github.com/owner/repo.git"}); !ok || project != "github:owner/repo" {
+		t.Fatalf("credential-bearing legacy project = %q %v", project, ok)
 	}
 	for _, repository := range []Repository{
 		{Provider: "ssh", CloneURL: "git@codeup.aliyun.com:group/repo.git"},
