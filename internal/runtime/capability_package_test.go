@@ -95,7 +95,7 @@ func TestMaterializeCapabilityPackageFailsOnMissingOrMismatchedPayload(t *testin
 	for name, file := range files {
 		tampered[name] = file
 	}
-	tampered["skills/beta/SKILL.md"] = domain.CapabilityPackageFile{Path: "skills/beta/SKILL.md", Content: []byte("# changed"), Mode: 0o644}
+	tampered["skills/beta/SKILL.md"] = domain.CapabilityPackageFile{Content: []byte("# changed"), Mode: 0o644}
 	if err := MaterializeCapabilityPackage(dir, version, tampered); err == nil {
 		t.Fatal("tampered payload accepted")
 	}
@@ -104,9 +104,17 @@ func TestMaterializeCapabilityPackageFailsOnMissingOrMismatchedPayload(t *testin
 	for name, file := range files {
 		extra[name] = file
 	}
-	extra["skills/extra/SKILL.md"] = domain.CapabilityPackageFile{Path: "skills/extra/SKILL.md", Content: []byte("# extra"), Mode: 0o644}
+	extra["skills/extra/SKILL.md"] = domain.CapabilityPackageFile{Content: []byte("# extra"), Mode: 0o644}
 	if err := MaterializeCapabilityPackage(dir, version, extra); err == nil || !strings.Contains(err.Error(), "not listed") {
 		t.Fatalf("extra payload err = %v", err)
+	}
+
+	// A tampered stored manifest path is rejected before anything is written.
+	unsafe := version
+	unsafe.Entries = append([]domain.CapabilityPackageEntry(nil), version.Entries...)
+	unsafe.Entries[0].Path = "../escape.md"
+	if err := MaterializeCapabilityPackage(dir, unsafe, files); err == nil {
+		t.Fatal("tampered manifest path materialized")
 	}
 }
 

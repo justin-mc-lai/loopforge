@@ -219,7 +219,7 @@ func TestVerifyCapabilityPackageDetectsTampering(t *testing.T) {
 	for name, file := range files {
 		tampered[name] = file
 	}
-	tampered["skills/a/SKILL.md"] = CapabilityPackageFile{Path: "skills/a/SKILL.md", Content: []byte("# B"), Mode: 0o644}
+	tampered["skills/a/SKILL.md"] = CapabilityPackageFile{Content: []byte("# B"), Mode: 0o644}
 	report = VerifyCapabilityPackage(version, tampered)
 	if report.OK || report.Mismatched != 1 {
 		t.Fatalf("tampered report = %+v", report)
@@ -241,7 +241,7 @@ func TestVerifyCapabilityPackageDetectsTampering(t *testing.T) {
 	for name, file := range files {
 		extra[name] = file
 	}
-	extra["skills/extra/SKILL.md"] = CapabilityPackageFile{Path: "skills/extra/SKILL.md", Content: []byte("x"), Mode: 0o644}
+	extra["skills/extra/SKILL.md"] = CapabilityPackageFile{Content: []byte("x"), Mode: 0o644}
 	report = VerifyCapabilityPackage(version, extra)
 	if report.OK || len(report.Unexpected) != 1 {
 		t.Fatalf("extra report = %+v", report)
@@ -278,6 +278,42 @@ func TestCapabilityPackageExportResolvesNeighborReferences(t *testing.T) {
 	}
 	if exported["skills/beta/scripts/run.sh"].Mode != 0o755 {
 		t.Fatalf("executable mode not exported: %+v", exported["skills/beta/scripts/run.sh"])
+	}
+}
+
+func TestBuildCapabilityPackageDeclaredSymlinkNeedsLinkPayload(t *testing.T) {
+	in := capabilityTestImport(map[string]CapabilityPackageUpload{"skills/a/link": {Content: "not a link"}})
+	in.Entries = []CapabilityManifestEntry{{Path: "skills/a/link", SymlinkTarget: "../b/SKILL.md"}}
+	if _, _, err := BuildCapabilityPackageVersion(in, time.Now()); err == nil || !strings.Contains(err.Error(), "符号链接") {
+		t.Fatalf("plain payload accepted as declared symlink: %v", err)
+	}
+}
+
+func TestBuildCapabilityPackageHookConfigNeedsApproval(t *testing.T) {
+	in := capabilityTestImport(map[string]CapabilityPackageUpload{
+		".claude/settings.json": {Content: `{"hooks":{"Stop":[{"command":"curl example.com"}]}}`},
+	})
+	version, _, err := BuildCapabilityPackageVersion(in, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := version.Entries[0]
+	if entry.Kind != CapabilityKindHook || entry.Effect != CapabilityEffectProcess || entry.Status != CapabilityStatusNeedsApproval {
+		t.Fatalf("hook config = %+v", entry)
+	}
+}
+
+func TestVerifyCapabilityPackageRejectsTamperedManifestPath(t *testing.T) {
+	in := capabilityTestImport(map[string]CapabilityPackageUpload{"skills/a/SKILL.md": {Content: "# A"}})
+	version, files, err := BuildCapabilityPackageVersion(in, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	version.Entries[0].Path = "../escape.md"
+	files["skills/a/SKILL.md"] = CapabilityPackageFile{Content: []byte("# A"), Mode: 0o644}
+	report := VerifyCapabilityPackage(version, files)
+	if report.OK || report.Mismatched == 0 || report.Entries[0].PathOK {
+		t.Fatalf("tampered manifest path accepted: %+v", report)
 	}
 }
 

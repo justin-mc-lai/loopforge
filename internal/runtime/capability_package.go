@@ -31,6 +31,10 @@ func MaterializeCapabilityPackage(dir string, version domain.CapabilityPackageVe
 	copy(entries, version.Entries)
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
 	for _, entry := range entries {
+		if err := domain.ValidateCapabilityPackagePath(entry.Path); err != nil {
+			os.RemoveAll(dir)
+			return err
+		}
 		file, ok := files[entry.Path]
 		if !ok {
 			os.RemoveAll(dir)

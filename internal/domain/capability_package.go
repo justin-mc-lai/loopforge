@@ -135,7 +135,6 @@ type CapabilityPackageVersion struct {
 // the unix permission bits to write; symlink entries keep their target in the
 // entry and their target text in Content so the manifest hash covers it.
 type CapabilityPackageFile struct {
-	Path          string
 	Content       []byte
 	Mode          uint32
 	SymlinkTarget string
@@ -185,6 +184,7 @@ type CapabilityEntryCheck struct {
 	Path           string `json:"path"`
 	Status         string `json:"status"`
 	Reason         string `json:"reason,omitempty"`
+	PathOK         bool   `json:"pathOk"`
 	Present        bool   `json:"present"`
 	SizeOK         bool   `json:"sizeOk"`
 	HashOK         bool   `json:"hashOk"`
@@ -363,6 +363,14 @@ func canonicalCapabilityPath(name string) (string, error) {
 	return clean, nil
 }
 
+// ValidateCapabilityPackagePath reports whether p is a clean relative path
+// that stays inside the package root. Repo reads re-validate stored manifests
+// with it so a tampered row cannot write outside the package directory.
+func ValidateCapabilityPackagePath(p string) error {
+	_, err := canonicalCapabilityPath(p)
+	return err
+}
+
 // ValidateCapabilitySymlinkTarget checks that a relative link stays inside the package
 // root once resolved from its own directory.
 func ValidateCapabilitySymlinkTarget(filePath, target string) error {
@@ -464,7 +472,7 @@ func BuildCapabilityPackageVersion(in CapabilityPackageImport, now time.Time) (C
 			mode = 0
 			link = strings.TrimSpace(upload.SymlinkTarget)
 		}
-		files[clean] = CapabilityPackageFile{Path: clean, Content: data, Mode: mode, SymlinkTarget: link}
+		files[clean] = CapabilityPackageFile{Content: data, Mode: mode, SymlinkTarget: link}
 	}
 
 	declared := make(map[string]CapabilityManifestEntry, len(in.Entries))
@@ -532,6 +540,9 @@ func buildCapabilityEntry(p string, file CapabilityPackageFile, decl CapabilityM
 			return CapabilityPackageEntry{}, err
 		}
 	}
+	if decl.SymlinkTarget != "" && file.SymlinkTarget == "" {
+		return CapabilityPackageEntry{}, fmt.Errorf("清单条目 %q 声明为符号链接，但 payload 是普通文件", p)
+	}
 	if decl.SHA256 != "" && !strings.EqualFold(strings.TrimSpace(decl.SHA256), hash) {
 		return CapabilityPackageEntry{}, fmt.Errorf("清单条目 %q 的 sha256 与 payload 不符", p)
 	}
@@ -594,6 +605,9 @@ func buildCapabilityEntry(p string, file CapabilityPackageFile, decl CapabilityM
 			unknownEffect = true
 			reason = joinCapabilityReason(reason, fmt.Sprintf("未知副作用 %q，按 %s 处理并保持未验证", declaredEffect, effect))
 		}
+	}
+	if declaredEffect == "" && effect == CapabilityEffectNone && (kind == CapabilityKindHook || kind == CapabilityKindScript) {
+		effect = CapabilityEffectProcess
 	}
 	entry.Effect = effect
 
@@ -714,6 +728,7 @@ func VerifyCapabilityPackage(version CapabilityPackageVersion, files map[string]
 			ExpectedSHA256: entry.SHA256,
 			ExpectedMode:   entry.UnixMode,
 		}
+		check.PathOK = ValidateCapabilityPackagePath(entry.Path) == nil
 		file, ok := files[entry.Path]
 		check.Present = ok
 		if ok {
@@ -730,7 +745,9 @@ func VerifyCapabilityPackage(version CapabilityPackageVersion, files map[string]
 			check.HashOK = strings.EqualFold(check.SHA256, entry.SHA256)
 			check.ModeOK = check.UnixMode == entry.UnixMode
 		}
-		if !ok {
+		if !check.PathOK {
+			report.Mismatched++
+		} else if !ok {
 			report.Missing++
 		} else if !check.SizeOK || !check.HashOK || !check.ModeOK {
 			report.Mismatched++

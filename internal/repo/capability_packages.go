@@ -68,7 +68,7 @@ func capabilityPackageFromRow(row capabilityPackageRow) domain.CapabilityPackage
 }
 
 func capabilityPackageFileFromRow(row capabilityPackageFileRow) domain.CapabilityPackageFile {
-	return domain.CapabilityPackageFile{Path: row.Path, Content: row.Content, Mode: row.UnixMode, SymlinkTarget: row.SymlinkTarget}
+	return domain.CapabilityPackageFile{Content: row.Content, Mode: row.UnixMode, SymlinkTarget: row.SymlinkTarget}
 }
 
 // CapabilityPackages lists every stored package, newest update first.

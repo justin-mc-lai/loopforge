@@ -70,13 +70,14 @@ func (h *capabilityPackagesHandlers) canReadCapabilityPackage(c *gin.Context, pr
 func (h *capabilityPackagesHandlers) list(c *gin.Context) {
 	pkgs := h.repo.CapabilityPackages()
 	projectID := strings.TrimSpace(c.Query("projectId"))
+	allowed, restricted := h.visibleProjectIDSet(c.Request)
 	out := make([]capabilityPackageSummary, 0, len(pkgs))
 	for _, pkg := range pkgs {
 		if projectID != "" && pkg.ProjectID != projectID && pkg.ProjectID != "" {
 			continue
 		}
-		if !h.canReadCapabilityPackage(c, pkg.ProjectID) {
-			return
+		if restricted && pkg.ProjectID != "" && !allowed[pkg.ProjectID] {
+			continue
 		}
 		summary := capabilityPackageSummary{CapabilityPackage: pkg}
 		if version, ok := h.repo.LatestCapabilityPackageVersion(pkg.ID); ok {
@@ -103,10 +104,8 @@ func (h *capabilityPackagesHandlers) importPackage(c *gin.Context) {
 			return
 		}
 	}
-	if in.CreatedBy == 0 {
-		if user, ok := h.requestUser(c.Request, true); ok {
-			in.CreatedBy = user.ID
-		}
+	if user, ok := h.requestUser(c.Request, true); ok {
+		in.CreatedBy = user.ID
 	}
 	version, files, err := domain.BuildCapabilityPackageVersion(in, time.Now().UTC())
 	if err != nil {
