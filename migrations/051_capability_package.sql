@@ -22,8 +22,12 @@
 --     versions of the same package and must keep both pins. Existing rows are
 --     unique on the old key, so the wider key accepts them unchanged.
 -- Apply this script before starting a binary that writes capability package
--- pins. It is rerunnable: repeated MODIFY statements are no-ops and the
--- primary key is replaced with the same definition.
+-- pins. Run it in a maintenance window: the ALTER TABLE below drops and
+-- re-adds the primary key, and rebuilding the primary key rebuilds the whole
+-- InnoDB table and its clustered index. That is a full table copy under a
+-- metadata lock, not an in-place column widening, so it must not run against
+-- live traffic. It is rerunnable: repeated MODIFY statements are no-ops and
+-- the primary key is replaced with the same definition.
 
 CREATE TABLE IF NOT EXISTS capability_packages (
   id             VARCHAR(64) NOT NULL,
