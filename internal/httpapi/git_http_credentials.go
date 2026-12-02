@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -55,21 +56,16 @@ func (h *usersHandlers) gitHTTPCredentials(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		if err := h.repo.SaveGitHTTPCredential(id, input.ID, cred); err != nil {
+		if err := saveGitHTTPCredential(h.repo, id, input.ID, cred); err != nil {
 			respondGitHTTPCredentialError(c, err)
 			return
-		}
-		if cred.Host == "github.com" {
-			// The saved token changed, so the per-repository permission probe
-			// recorded by an earlier save is stale.
-			h.resetGitHubRepositoryAccess(id)
 		}
 	case http.MethodDelete:
 		if err := h.repo.DeleteGitHTTPCredential(id, c.Param("credID")); err != nil {
 			respondGitHTTPCredentialError(c, err)
 			return
 		}
-		h.resetGitHubRepositoryAccess(id)
+		resetGitHubRepositoryAccess(h.repo, id)
 	}
 	creds, err := h.repo.GitHTTPCredentials(id)
 	if err != nil {
@@ -80,12 +76,27 @@ func (h *usersHandlers) gitHTTPCredentials(c *gin.Context) {
 	c.JSON(http.StatusOK, creds)
 }
 
-// resetGitHubRepositoryAccess drops the stored permission result for every
-// repository the user owns, so a replaced token is not judged by the old one.
-// The next repository save probes again; reads stay local.
-func (h *usersHandlers) resetGitHubRepositoryAccess(userID int64) {
+// saveGitHTTPCredential stores one credential and, for github.com, marks the
+// owner's stored repository probes unverified in the same path. Every writer
+// (settings, GitHub OAuth, acceptance import) goes through here, so none can
+// leave a probe from the previous token behind.
+func saveGitHTTPCredential(store *repo.Store, userID int64, existingID string, cred domain.GitHTTPCredentialSecret) error {
+	if err := store.SaveGitHTTPCredential(userID, existingID, cred); err != nil {
+		return err
+	}
+	if strings.EqualFold(cred.Host, "github.com") {
+		resetGitHubRepositoryAccess(store, userID)
+	}
+	return nil
+}
+
+// resetGitHubRepositoryAccess marks the stored permission result for every
+// repository the user owns as unverified, so a replaced token is not judged by
+// the old one. Unverified, not empty: credential presence alone must never
+// render as available. The next repository save probes again; reads stay local.
+func resetGitHubRepositoryAccess(store *repo.Store, userID int64) {
 	owned := map[string]bool{}
-	for _, project := range h.repo.Projects() {
+	for _, project := range store.Projects() {
 		if project.OwnerID == userID {
 			owned[project.ID] = true
 		}
@@ -93,12 +104,14 @@ func (h *usersHandlers) resetGitHubRepositoryAccess(userID int64) {
 	if len(owned) == 0 {
 		return
 	}
-	for _, repository := range h.repo.Repositories() {
+	for _, repository := range store.Repositories() {
 		if !owned[repository.ProjectID] || repository.GitHubAPIAccess == "" {
 			continue
 		}
-		repository.GitHubAPIAccess = ""
-		_ = h.repo.PutRepository(repository)
+		repository.GitHubAPIAccess = domain.RepositoryAPIAccessUnverified
+		if err := store.PutRepository(repository); err != nil {
+			log.Printf("reset GitHub repository access %s: %v", repository.ID, err)
+		}
 	}
 }
 

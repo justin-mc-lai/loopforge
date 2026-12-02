@@ -59,8 +59,11 @@ func TestRepositorySaveKeepsSSHCloneAndReportsHostingCapabilities(t *testing.T) 
 	if reread.CloneURL != "git@github.com:Example/Repo.git" || reread.Provider != domain.RepositoryProviderSSH {
 		t.Fatalf("the clone URL or transport changed on read: %+v", reread.Repository)
 	}
-	if reread.Identity.IssueSync.State != domain.CapabilityAvailable || reread.Identity.PullRequests.State != domain.CapabilityAvailable {
-		t.Fatalf("configured GitHub API capability = %+v", reread.Identity)
+	if reread.Identity.IssueSync.State != domain.CapabilityUnverified || reread.Identity.PullRequests.State != domain.CapabilityUnverified {
+		t.Fatalf("a credential added after the row was saved must not look probed: %+v", reread.Identity)
+	}
+	if reread.Identity.IssueSync.Reason == "" {
+		t.Fatal("an unverified credential must explain why")
 	}
 
 	githubHTTPS := saveRepositoryView(t, f, map[string]any{
@@ -144,6 +147,10 @@ func TestBootstrapKeepsRepositoryIdentityOffTheRenderPath(t *testing.T) {
 		"projectId": "platform",
 		"repoUrl":   "git@github.com:example/bootstrap.git",
 	})
+	codeup := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "git@codeup.aliyun.com:group/bootstrap.git",
+	})
 
 	rec := cvBRequest(t, f, http.MethodGet, "/api/bootstrap", nil, true)
 	if rec.Code != http.StatusOK {
@@ -156,7 +163,19 @@ func TestBootstrapKeepsRepositoryIdentityOffTheRenderPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := false
+	foundCodeup := false
 	for _, repository := range body.Repositories {
+		if repository["id"] == codeup.ID {
+			foundCodeup = true
+			capability, ok := repository["capability"].(map[string]any)
+			if !ok {
+				t.Fatalf("Codeup bootstrap capability = %v", repository["capability"])
+			}
+			if capability["state"] != "needs_binding" || capability["pullState"] != "unsupported" {
+				t.Fatalf("Codeup compact capability = %v", capability)
+			}
+			continue
+		}
 		if repository["id"] != saved.ID {
 			continue
 		}
@@ -183,10 +202,65 @@ func TestBootstrapKeepsRepositoryIdentityOffTheRenderPath(t *testing.T) {
 	if !found {
 		t.Fatalf("saved repository missing from bootstrap: %s", rec.Body.String())
 	}
+	if !foundCodeup {
+		t.Fatalf("saved Codeup repository missing from bootstrap: %s", rec.Body.String())
+	}
 
 	list := cvBRequest(t, f, http.MethodGet, "/api/repositories", nil, true)
 	if strings.Contains(list.Body.String(), "identity") || strings.Contains(list.Body.String(), "capability") {
 		t.Fatalf("repository list must stay lean: %s", list.Body.String())
+	}
+}
+
+// TestGongfengSSHHostingSaveReportsNeedsBinding reproduces the real save shape:
+// an SSH clone on the Gongfeng host is stored as provider=ssh with no project
+// id, which the connector never selects. The card must ask for a binding, not
+// claim available.
+func TestGongfengSSHHostingSaveReportsNeedsBinding(t *testing.T) {
+	f := cvBNewHTTPFixture(t)
+	view := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "git@git.example.com:group/repo.git",
+	})
+	if view.Provider != domain.RepositoryProviderSSH || view.GongfengProjectID != "" {
+		t.Fatalf("stored Gongfeng SSH row = provider %q project %q", view.Provider, view.GongfengProjectID)
+	}
+	if view.Identity.Provider != domain.HostingProviderGongfeng {
+		t.Fatalf("hosting identity = %+v", view.Identity)
+	}
+	if view.Identity.IssueSync.State != domain.CapabilityNeedsBinding || view.Identity.PullRequests.State != domain.CapabilityNeedsBinding {
+		t.Fatalf("Gongfeng SSH capability = %+v, want needs_binding", view.Identity)
+	}
+	if view.Identity.IssueSync.Reason == "" {
+		t.Fatal("the unbound Gongfeng card must explain how to bind it")
+	}
+
+	// The web URL saves the provider/project-id shape the connector selects.
+	bound := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "https://git.example.com/group/managed.git",
+	})
+	if bound.Provider != "gongfeng" || bound.GongfengProjectID != "group/managed" {
+		t.Fatalf("stored Gongfeng web row = provider %q project %q", bound.Provider, bound.GongfengProjectID)
+	}
+	if bound.Identity.IssueSync.State == domain.CapabilityNeedsBinding {
+		t.Fatalf("a connector-selectable Gongfeng row must not ask for binding: %+v", bound.Identity)
+	}
+}
+
+// TestGongfengProjectRowStaysBound covers the shape the connector does sync:
+// provider=gongfeng with a project id. It reads unverified, never available.
+func TestGongfengProjectRowStaysBound(t *testing.T) {
+	f := cvBNewHTTPFixture(t)
+	view := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "https://git.example.com/group/ui-gongfeng-web",
+	})
+	if view.Provider != "gongfeng" || view.GongfengProjectID != "group/ui-gongfeng-web" {
+		t.Fatalf("Gongfeng web row shape = provider %q project %q", view.Provider, view.GongfengProjectID)
+	}
+	if view.Identity.Provider != domain.HostingProviderGongfeng || view.Identity.IssueSync.State != domain.CapabilityUnverified {
+		t.Fatalf("Gongfeng web capability = %+v, want unverified", view.Identity)
 	}
 }
 

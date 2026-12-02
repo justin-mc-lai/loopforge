@@ -7,8 +7,8 @@ const path = require("node:path");
 const source = fs.readFileSync(process.argv[2], "utf8");
 const tmp = path.join(os.tmpdir(), `loopforge-repo-identity-${process.pid}.js`);
 const escape = `function escapeHTML(v){return String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}\n`;
-fs.writeFileSync(tmp, `${escape}${source}\nmodule.exports={repoIdentityHTML,repoCapabilityLabel};\n`);
-const { repoIdentityHTML } = require(tmp);
+fs.writeFileSync(tmp, `${escape}${source}\nmodule.exports={repoIdentityHTML,repoCapabilityLabel,repoIdentityPreviewBody};\n`);
+const { repoIdentityHTML, repoIdentityPreviewBody } = require(tmp);
 fs.unlinkSync(tmp);
 
 const githubAvailable = repoIdentityHTML({
@@ -28,7 +28,7 @@ const githubNeedsToken = repoIdentityHTML({
   provider: "github", host: "github.com", path: "owner/repo",
   issueSync: { state: "needs_credentials", connector: "github", reason: "项目 Owner 未配置 GitHub 访问令牌" },
   pullRequests: { state: "needs_credentials", connector: "github", reason: "项目 Owner 未配置 GitHub 访问令牌" },
-});
+}, { ownerId: 7, currentId: 7 });
 assert.match(githubNeedsToken, /需要访问令牌/);
 assert.match(githubNeedsToken, /配置 GitHub 访问令牌/);
 assert.match(githubNeedsToken, /SSH 密钥不能代替|SSH 能克隆/);
@@ -54,11 +54,12 @@ assert.match(manual, /手动处理/);
 
 const gongfeng = repoIdentityHTML({
   provider: "gongfeng", host: "git.example.com", path: "group/repo",
-  issueSync: { state: "available", connector: "gongfeng", reason: "工单与 PR 沿用现有工蜂连接器" },
-  pullRequests: { state: "available", connector: "gongfeng", reason: "工单与 PR 沿用现有工蜂连接器" },
+  issueSync: { state: "unverified", connector: "gongfeng", reason: "保存时未校验该仓库的同步权限" },
+  pullRequests: { state: "unverified", connector: "gongfeng", reason: "保存时未校验该仓库的同步权限" },
 });
 assert.match(gongfeng, /工蜂/);
-assert.match(gongfeng, /可用/);
+assert.match(gongfeng, /未验证/);
+assert.doesNotMatch(gongfeng, /可用/);
 assert.match(gongfeng, /现有工蜂连接器/);
 assert.doesNotMatch(gongfeng, /未识别托管平台/);
 assert.doesNotMatch(gongfeng, /手动处理/);
@@ -95,8 +96,58 @@ assert.match(compact, /GitHub/);
 assert.match(compact, /需要访问令牌/);
 assert.doesNotMatch(compact, /github\.com\//);
 
+// The compact Codeup row carries the pull-request state, so the first paint
+// already shows 手动处理 instead of borrowing the issue's 待绑定.
+const compactCodeup = repoIdentityHTML({
+  provider: "codeup", state: "needs_binding", reason: "仓库属于阿里云 Codeup",
+  pullState: "unsupported", pullReason: "Codeup MR 需要人工创建与合并",
+});
+assert.match(compactCodeup, /待绑定/);
+assert.match(compactCodeup, /手动处理/);
+assert.match(compactCodeup, /Codeup MR 需要人工创建与合并/);
+
+// A project without an Owner has nobody who can install the credential; the
+// card must not send the viewer to their own token page.
+const ownerless = repoIdentityHTML({
+  provider: "github", host: "github.com", path: "owner/repo",
+  issueSync: { state: "needs_credentials", reason: "项目 Owner 未配置 GitHub 访问令牌" },
+  pullRequests: { state: "needs_credentials", reason: "项目 Owner 未配置 GitHub 访问令牌" },
+}, { ownerId: 0, currentId: 7, ownerKnown: true });
+assert.match(ownerless, /未设置 Owner/);
+assert.doesNotMatch(ownerless, /data-repo-identity-credentials/);
+
+// A stored row with an unparseable clone URL has no provider/host, but its
+// per-feature state is the failure card. The full-identity render must keep it
+// instead of blanking after the compact card.
+const unparseable = repoIdentityHTML({
+  issueSync: { state: "unsupported", reason: "仓库克隆地址无法识别" },
+  pullRequests: { state: "unsupported", reason: "仓库克隆地址无法识别" },
+});
+assert.match(unparseable, /未识别托管平台/);
+assert.match(unparseable, /手动处理/);
+assert.match(unparseable, /仓库克隆地址无法识别/);
+
 assert.equal(repoIdentityHTML(null), "");
 assert.equal(repoIdentityHTML({}), "");
+
+// Preview sends the same parsed clone/web URL that save builds.
+globalThis.parseGongfengRepoURL = (raw) => raw === "github.com/owner/repo/tree/main"
+  ? { provider: "github", project: "github:owner/repo", cloneUrl: "https://github.com/owner/repo.git", webUrl: "https://github.com/owner/repo" }
+  : { provider: "ssh", cloneUrl: raw, webUrl: "" };
+assert.deepEqual(repoIdentityPreviewBody("platform", "github.com/owner/repo/tree/main"), {
+  projectId: "platform",
+  repoUrl: "github.com/owner/repo/tree/main",
+  provider: "github",
+  cloneUrl: "https://github.com/owner/repo.git",
+  webUrl: "https://github.com/owner/repo",
+  gongfengProjectId: "github:owner/repo",
+});
+assert.deepEqual(repoIdentityPreviewBody("platform", "git@github.com:owner/repo.git"), {
+  projectId: "platform",
+  repoUrl: "git@github.com:owner/repo.git",
+  provider: "ssh",
+  cloneUrl: "git@github.com:owner/repo.git",
+});
 
 const escaped = repoIdentityHTML({
   provider: "github", host: "github.com", path: "owner/repo",

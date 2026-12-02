@@ -29,16 +29,16 @@ function repoIdentityOwnerContext(){
   const project=(state.data.projects||[]).find(p=>p.id===repoDrawerState.projectId);
   const ownerId=Number(project?.ownerId)||0,currentId=Number(state.currentUser?.id)||0;
   const owner=(state.data.users||[]).find(u=>Number(u.id)===ownerId);
-  return {ownerId,currentId,ownerName:owner?.chineseName||owner?.loginName||''};
+  return {ownerKnown:!!project,ownerId,currentId,ownerName:owner?.chineseName||owner?.loginName||''};
 }
 // repoIdentityHTML renders the server's structured capability states. It never
 // inspects the URL itself: the server decides the hosting provider. The
 // compact bootstrap payload has one state; the full read adds host, path and
 // per-feature rows.
 function repoIdentityHTML(identity,context={}){
-  if(!identity||(!identity.provider&&!identity.host&&!identity.state))return '';
+  if(!identity||(!identity.provider&&!identity.host&&!identity.state&&!identity.issueSync?.state&&!identity.pullRequests?.state))return '';
   const provider=identity.provider==='github'?'GitHub':identity.provider==='codeup'?'阿里云 Codeup':identity.provider==='gongfeng'?'工蜂':'未识别托管平台';
-  const issue=identity.issueSync||{state:identity.state,reason:identity.reason},pull=identity.pullRequests||issue;
+  const issue=identity.issueSync||{state:identity.state,reason:identity.reason},pull=identity.pullRequests||(identity.pullState?{state:identity.pullState,reason:identity.pullReason||''}:issue);
   const badge=cap=>{
     const state=['available','needs_credentials','needs_binding','unverified','unsupported'].includes(cap.state)?cap.state:'unsupported';
     return `<span class="repo-cap-badge is-${state}">${escapeHTML(repoCapabilityLabel(state))}</span>`;
@@ -50,7 +50,9 @@ function repoIdentityHTML(identity,context={}){
     note=issue.state==='available'?'工单与 PR 使用 GitHub API；Git 克隆仍使用当前仓库地址。':'GitHub API 凭据与 SSH 密钥独立；SSH 能克隆不代表能读写工单。';
     if(issue.state==='needs_credentials'){
       const ownerId=Number(context.ownerId)||0,currentId=Number(context.currentId)||0;
-      if(ownerId&&currentId&&ownerId!==currentId){
+      if(context.ownerKnown&&!ownerId){
+        note='项目未设置 Owner；请先在项目设置中指定 Owner，再由该 Owner 配置 GitHub 访问令牌。';
+      }else if(ownerId&&ownerId!==currentId){
         const owner=context.ownerName?`项目 Owner ${context.ownerName}`:'项目 Owner';
         note=`GitHub 访问令牌由${owner}维护；当前登录用户不是 Owner，请让该 Owner 在自己的个人配置中配置访问令牌。`;
       }else{
@@ -61,7 +63,7 @@ function repoIdentityHTML(identity,context={}){
     note='仓库地址只能确认 Codeup，不能确定云效组织或空间。绑定后才导入工单，不会自动同步。';
     action='<button type="button" class="button ghost small" data-repo-identity-yunxiao>云效绑定</button>';
   }else if(identity.provider==='gongfeng'){
-    note='工单与 PR 使用现有工蜂连接器；这里不需要配置 GitHub 凭据。';
+    note=issue.state==='needs_binding'?'工蜂连接器只同步带工蜂项目标识的仓库。请粘贴工蜂仓库网页地址后保存，或先把该仓库保存为工蜂仓库。':'工单与 PR 使用现有工蜂连接器；这里不需要配置 GitHub 凭据。';
   }else{
     note='未识别托管平台；工单与 PR 需手动处理。';
   }
@@ -85,6 +87,17 @@ async function loadRepoIdentity(repoId){
     if(seq===repoIdentityPreviewSeq&&repoDrawerOpen()&&repoDrawerState.repoId===repoId)renderRepoIdentity(repository.identity);
   }catch(err){/* the compact capability stays on screen */}
 }
+// repoIdentityPreviewBody sends the same parsed clone and web URLs the save
+// path writes, so a pasted browse URL (github.com/owner/repo/tree/main)
+// previews with the same identity it will save with. Gongfeng web URLs also
+// carry their project id, which is what the connector selects.
+function repoIdentityPreviewBody(projectId,value){
+  const info=parseGongfengRepoURL(value),body={projectId,repoUrl:value,provider:info?.provider||''};
+  if(info?.cloneUrl)body.cloneUrl=info.cloneUrl;
+  if(info?.webUrl)body.webUrl=info.webUrl;
+  if(info?.project&&!['ssh','http','https'].includes(info.provider))body.gongfengProjectId=info.project;
+  return body;
+}
 function scheduleRepoIdentityPreview(){
   const f=$('#repoDrawerForm');if(!f)return;
   const value=f.elements.repoUrl.value.trim(),seq=++repoIdentityPreviewSeq;
@@ -94,7 +107,7 @@ function scheduleRepoIdentityPreview(){
   if(box){box.hidden=false;box.innerHTML='<p class="repo-cap-loading">正在识别托管平台与工单能力…</p>'}
   repoIdentityPreviewTimer=setTimeout(async()=>{
     try{
-      const identity=await api('/api/repositories/identity',{method:'POST',body:JSON.stringify({projectId:repoDrawerState.projectId,repoUrl:value,provider:parseGongfengRepoURL(value)?.provider||''})});
+      const identity=await api('/api/repositories/identity',{method:'POST',body:JSON.stringify(repoIdentityPreviewBody(repoDrawerState.projectId,value))});
       if(seq===repoIdentityPreviewSeq&&repoDrawerOpen())renderRepoIdentity(identity);
     }catch(err){
       if(seq===repoIdentityPreviewSeq&&repoDrawerOpen())renderRepoIdentity(null,err.message||'无法识别仓库能力');

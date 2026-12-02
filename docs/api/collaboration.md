@@ -57,9 +57,9 @@ curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X PUT \
 
 ### `POST /api/repositories/identity`
 
-只读预览贴入的仓库地址，不保存仓库。请求体可带 `projectId`、`repoUrl`、`provider` 等字段，返回 `RepositoryIdentity`。能力状态由服务端计算，前端不根据 URL 子串判断。GitHub 凭据缺失时返回 `needs_credentials`；凭据存在但读取该仓库时报 401/403/404 同样返回 `needs_credentials`（权限不足），网络或超时返回 `unverified`；Codeup 返回 `needs_binding`（云效组织/空间需另行绑定，不会自动同步）；工蜂返回 `available`（沿用现有工蜂连接器）；未知主机返回 `unsupported`。
+只读预览贴入的仓库地址，不保存仓库。请求体可带 `projectId`、`repoUrl`、`provider`、`cloneUrl`、`webUrl`、`gongfengProjectId` 等字段，返回 `RepositoryIdentity`。能力状态由服务端计算，前端不根据 URL 子串判断。预览不访问 GitHub，也不写仓库行：GitHub 凭据缺失时返回 `needs_credentials`；凭据存在但还没有任何探测结果时返回 `unverified`（未校验，保存时才探测）；Codeup 返回 `needs_binding`（云效组织/空间需另行绑定，不会自动同步）；工蜂网页地址返回 `unverified`（沿用现有工蜂连接器，保存时不校验仓库同步权限），只有工蜂 SSH 地址、还没绑定工蜂项目标识时返回 `needs_binding`；未知主机返回 `unsupported`。
 
-GitHub 权限只在 `POST|PUT /api/repositories` 保存时探测：一次 `GET /repos/{owner}/{repo}`，2 秒上限，结果记录在仓库行。渲染和列表读取不再访问 GitHub。`GET /api/bootstrap` 的 `repositories` 只带一个精简 `capability`（`provider` + `state` + `reason`），完整 `identity` 仍只在保存响应和 `GET /api/repositories/{id}?includeIdentity=1` 返回。能力按项目 Owner 的凭据计算，其他成员看到的 `needs_credentials` 需要该 Owner 在自己的个人配置中配置令牌。
+GitHub 权限只在 `POST|PUT /api/repositories` 保存时探测：一次 `GET /repos/{owner}/{repo}`，2 秒上限，结果记录在仓库行。成功才返回 `available`；401/403/404 记录 `insufficient` 并渲染 `needs_credentials`；网络、超时或 5xx 记录 `unverified`。凭据存在但从没探测过的已有仓库也按 `unverified` 渲染，不会因为“有凭据”就显示可用。替换 github.com 凭据（设置页、GitHub OAuth 或验收导入）都会把该 Owner 仓库的旧探测结果重置为 `unverified`。渲染和列表读取不再访问 GitHub。`GET /api/bootstrap` 的 `repositories` 只带一个精简 `capability`（`provider` + `state` + `reason`；PR 状态与工单不同时再带 `pullState` / `pullReason`，例如 Codeup 的工单 `needs_binding` 而 PR 仍为 `unsupported`），完整 `identity` 仍只在保存响应和 `GET /api/repositories/{id}?includeIdentity=1` 返回。能力按项目 Owner 的凭据计算；未设置项目 Owner 的项目无法配置该凭据，其他成员看到的 `needs_credentials` 需要该 Owner 在自己的个人配置中配置令牌。
 
 ### `POST|PUT /api/repositories`
 

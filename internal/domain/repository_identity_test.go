@@ -220,10 +220,10 @@ func TestGongfengRowsResolveManagedCapability(t *testing.T) {
 	if identity.Provider != HostingProviderGongfeng || identity.Path != "group/repo" {
 		t.Fatalf("gongfeng identity = %+v", identity)
 	}
-	if identity.IssueSync.State != CapabilityAvailable || identity.IssueSync.Connector != "gongfeng" {
+	if identity.IssueSync.State != CapabilityUnverified || identity.IssueSync.Connector != "gongfeng" {
 		t.Fatalf("gongfeng issues = %+v", identity.IssueSync)
 	}
-	if identity.PullRequests.State != CapabilityAvailable || identity.PullRequests.Connector != "gongfeng" {
+	if identity.PullRequests.State != CapabilityUnverified || identity.PullRequests.Connector != "gongfeng" {
 		t.Fatalf("gongfeng pulls = %+v", identity.PullRequests)
 	}
 
@@ -236,19 +236,56 @@ func TestGongfengRowsResolveManagedCapability(t *testing.T) {
 	}
 }
 
+// TestGongfengSSHHostingIsNotAConnectorBinding covers the SSH shape: an SSH
+// clone URL on the Gongfeng host resolves the hosting identity, but the
+// connector only syncs provider=gongfeng rows with a project id. The row must
+// ask for a binding instead of claiming available.
+func TestGongfengSSHHostingIsNotAConnectorBinding(t *testing.T) {
+	identity := ResolveRepositoryIdentity(Repository{
+		Provider: "ssh", CloneURL: "git@git.example.com:group/repo.git",
+	}, RepositoryIdentityOptions{})
+	if identity.Provider != HostingProviderGongfeng {
+		t.Fatalf("hosting identity = %+v", identity)
+	}
+	if identity.IssueSync.State != CapabilityNeedsBinding || identity.PullRequests.State != CapabilityNeedsBinding {
+		t.Fatalf("SSH-only Gongfeng row = %+v, want needs_binding", identity)
+	}
+	if identity.IssueSync.Reason == "" {
+		t.Fatal("an unbound Gongfeng row must explain how to bind it")
+	}
+}
+
+// TestCodeupSummaryCarriesItsPullRequestState keeps the compact bootstrap row
+// from painting Codeup pull requests as needs_binding when they are manual.
+func TestCodeupSummaryCarriesItsPullRequestState(t *testing.T) {
+	identity := ResolveRepositoryIdentity(Repository{
+		Provider: "ssh", CloneURL: "git@codeup.aliyun.com:group/repo.git",
+	}, RepositoryIdentityOptions{})
+	summary := identity.Summary()
+	if summary.State != CapabilityNeedsBinding {
+		t.Fatalf("summary issue state = %q", summary.State)
+	}
+	if summary.PullState != CapabilityUnsupported {
+		t.Fatalf("summary pull state = %q, want unsupported", summary.PullState)
+	}
+}
+
 func TestRepositoryIdentityCapabilities(t *testing.T) {
 	github := Repository{Provider: "ssh", CloneURL: "git@github.com:owner/repo.git"}
 	for _, c := range []struct {
-		name  string
-		opts  RepositoryIdentityOptions
-		state CapabilityState
+		name       string
+		repository Repository
+		opts       RepositoryIdentityOptions
+		state      CapabilityState
 	}{
-		{"missing github api credential", RepositoryIdentityOptions{}, CapabilityNeedsCredentials},
-		{"configured github api credential", RepositoryIdentityOptions{GitHubAPI: RepositoryAPIAccessConfigured}, CapabilityAvailable},
-		{"insufficient github api credential", RepositoryIdentityOptions{GitHubAPI: RepositoryAPIAccessInsufficient}, CapabilityNeedsCredentials},
+		{"missing github api credential", github, RepositoryIdentityOptions{}, CapabilityNeedsCredentials},
+		{"configured credential without a probe", github, RepositoryIdentityOptions{GitHubAPI: RepositoryAPIAccessConfigured}, CapabilityUnverified},
+		{"configured credential with a saved probe", Repository{Provider: "ssh", CloneURL: "git@github.com:owner/repo.git", GitHubAPIAccess: RepositoryAPIAccessConfigured}, RepositoryIdentityOptions{GitHubAPI: RepositoryAPIAccessConfigured}, CapabilityAvailable},
+		{"insufficient github api credential", Repository{Provider: "ssh", CloneURL: "git@github.com:owner/repo.git", GitHubAPIAccess: RepositoryAPIAccessInsufficient}, RepositoryIdentityOptions{GitHubAPI: RepositoryAPIAccessConfigured}, CapabilityNeedsCredentials},
+		{"unverified github api credential", Repository{Provider: "ssh", CloneURL: "git@github.com:owner/repo.git", GitHubAPIAccess: RepositoryAPIAccessUnverified}, RepositoryIdentityOptions{GitHubAPI: RepositoryAPIAccessConfigured}, CapabilityUnverified},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			identity := ResolveRepositoryIdentity(github, c.opts)
+			identity := ResolveRepositoryIdentity(c.repository, c.opts)
 			if identity.IssueSync.State != c.state || identity.IssueSync.Connector != "github" {
 				t.Fatalf("issues = %+v, want state %q", identity.IssueSync, c.state)
 			}

@@ -75,6 +75,7 @@ func TestRepositorySaveProbesGitHubPermission(t *testing.T) {
 		{"unauthorized", http.StatusUnauthorized, false, domain.CapabilityNeedsCredentials, domain.RepositoryAPIAccessInsufficient},
 		{"forbidden", http.StatusForbidden, false, domain.CapabilityNeedsCredentials, domain.RepositoryAPIAccessInsufficient},
 		{"not found", http.StatusNotFound, false, domain.CapabilityNeedsCredentials, domain.RepositoryAPIAccessInsufficient},
+		{"server error", http.StatusInternalServerError, false, domain.CapabilityUnverified, domain.RepositoryAPIAccessUnverified},
 		{"timeout", http.StatusOK, true, domain.CapabilityUnverified, domain.RepositoryAPIAccessUnverified},
 	}
 	for _, tc := range cases {
@@ -142,9 +143,44 @@ func TestRepositoryReadDoesNotProbeGitHub(t *testing.T) {
 	}
 }
 
-// TestReplacingGitHubCredentialClearsStalePermission keeps a newly saved
-// token from being judged by the previous token's probe result.
-func TestReplacingGitHubCredentialClearsStalePermission(t *testing.T) {
+// TestStoredGitHubRowWithoutProbeNeverReportsAvailable reproduces the
+// pre-existing row case: a credential is present, but the row was written
+// before save-time permission probing, so nothing ever checked the token.
+func TestStoredGitHubRowWithoutProbeNeverReportsAvailable(t *testing.T) {
+	f := cvBNewHTTPFixture(t)
+	if err := f.s.SaveGitHTTPCredential(f.user.ID, "", domain.GitHTTPCredentialSecret{
+		GitHTTPCredential: domain.GitHTTPCredential{Name: "GitHub", Host: "github.com", Platform: domain.GitPlatformGitHub},
+		Token:             "ghp_pre_existing",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stored := domain.Repository{
+		ID: "legacy-no-probe", ProjectID: "platform", Name: "legacy",
+		Provider: domain.RepositoryProviderSSH, CloneURL: "git@github.com:example/legacy.git", DefaultBranch: "main",
+	}
+	if err := f.s.PutRepository(stored); err != nil {
+		t.Fatal(err)
+	}
+	read := cvBRequest(t, f, http.MethodGet, "/api/repositories/"+stored.ID+"?includeIdentity=1", nil, true)
+	if read.Code != http.StatusOK {
+		t.Fatalf("read = %d: %s", read.Code, read.Body.String())
+	}
+	var view domain.RepositoryView
+	if err := json.Unmarshal(read.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Identity.IssueSync.State != domain.CapabilityUnverified || view.Identity.PullRequests.State != domain.CapabilityUnverified {
+		t.Fatalf("pre-existing row with no probe = %+v, want unverified", view.Identity)
+	}
+	if !strings.Contains(view.Identity.IssueSync.Reason, "尚未") {
+		t.Fatalf("unverified reason must say the permission was not checked yet: %q", view.Identity.IssueSync.Reason)
+	}
+}
+
+// TestReplacingGitHubCredentialMarksProbeUnverified keeps a newly saved token
+// from being judged by the previous token's probe result. It must read
+// unverified, never available: no probe has run for the new token.
+func TestReplacingGitHubCredentialMarksProbeUnverified(t *testing.T) {
 	f := cvBNewHTTPFixture(t)
 	endpoint := "/api/users/" + strconv.FormatInt(f.user.ID, 10) + "/git-http-credentials"
 	rec := cvBRequest(t, f, http.MethodPut, endpoint, map[string]any{
@@ -166,13 +202,17 @@ func TestReplacingGitHubCredentialClearsStalePermission(t *testing.T) {
 		t.Fatalf("forbidden token capability = %+v", view.Identity)
 	}
 
-	// Replacing the token clears the stored probe; reads no longer report the
-	// old token's permission failure.
+	// Replacing the token resets the stored probe to unverified; reads must not
+	// inherit the old token's failure, and must not claim the new one works.
 	rec = cvBRequest(t, f, http.MethodPut, endpoint, map[string]any{
 		"id": credentials[0].ID, "host": "github.com", "name": "GitHub", "token": "ghp_second",
 	}, true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("replace credential = %d: %s", rec.Code, rec.Body.String())
+	}
+	stored, ok := f.s.Repository(view.ID)
+	if !ok || stored.GitHubAPIAccess != domain.RepositoryAPIAccessUnverified {
+		t.Fatalf("stored access after replace = %q, want unverified", stored.GitHubAPIAccess)
 	}
 	read := cvBRequest(t, f, http.MethodGet, "/api/repositories/"+view.ID+"?includeIdentity=1", nil, true)
 	if read.Code != http.StatusOK {
@@ -182,8 +222,8 @@ func TestReplacingGitHubCredentialClearsStalePermission(t *testing.T) {
 	if err := json.Unmarshal(read.Body.Bytes(), &reread); err != nil {
 		t.Fatal(err)
 	}
-	if reread.Identity.IssueSync.State != domain.CapabilityAvailable {
-		t.Fatalf("a replaced token must not inherit the old permission failure: %+v", reread.Identity)
+	if reread.Identity.IssueSync.State != domain.CapabilityUnverified {
+		t.Fatalf("a replaced token must read unverified until re-probed: %+v", reread.Identity)
 	}
 }
 

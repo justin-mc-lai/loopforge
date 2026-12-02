@@ -79,6 +79,11 @@ type RepositoryCapabilitySummary struct {
 	Provider HostingProvider `json:"provider,omitempty"`
 	State    CapabilityState `json:"state"`
 	Reason   string          `json:"reason,omitempty"`
+	// PullState and PullReason are present only when the pull-request state
+	// differs from the issue state (for example Codeup). Keeping them out of
+	// the common case keeps the bootstrap payload compact.
+	PullState  CapabilityState `json:"pullState,omitempty"`
+	PullReason string          `json:"pullReason,omitempty"`
 }
 
 // RepositorySummaryView is the bootstrap shape: the public repository plus one
@@ -91,7 +96,12 @@ type RepositorySummaryView struct {
 // Summary keeps the tracker state the drawer needs on first paint and drops
 // the hosting detail that only the single-repository read pays for.
 func (i RepositoryIdentity) Summary() RepositoryCapabilitySummary {
-	return RepositoryCapabilitySummary{Provider: i.Provider, State: i.IssueSync.State, Reason: i.IssueSync.Reason}
+	summary := RepositoryCapabilitySummary{Provider: i.Provider, State: i.IssueSync.State, Reason: i.IssueSync.Reason}
+	if i.PullRequests.State != i.IssueSync.State || i.PullRequests.Reason != i.IssueSync.Reason {
+		summary.PullState = i.PullRequests.State
+		summary.PullReason = i.PullRequests.Reason
+	}
+	return summary
 }
 
 // PublicRepositoryView strips credentials and attaches the hosting identity.
@@ -100,14 +110,6 @@ func (i RepositoryIdentity) Summary() RepositoryCapabilitySummary {
 func PublicRepositoryView(r Repository, opts RepositoryIdentityOptions) RepositoryView {
 	identity := ResolveRepositoryIdentity(r, opts)
 	return RepositoryView{Repository: PublicRepository(r), Identity: identity}
-}
-
-func PublicRepositoryViews(items []Repository, opts func(Repository) RepositoryIdentityOptions) []RepositoryView {
-	out := make([]RepositoryView, len(items))
-	for i, r := range items {
-		out[i] = PublicRepositoryView(r, opts(r))
-	}
-	return out
 }
 
 // PublicRepositorySummaries attaches only the compact capability state.
@@ -260,7 +262,7 @@ func ResolveRepositoryIdentity(r Repository, opts RepositoryIdentityOptions) Rep
 			identity.WebURL = primary.scheme + "://" + primary.host + "/" + primary.path
 		}
 	}
-	identity.IssueSync, identity.PullRequests = repositoryCapabilities(provider, identityAPIOptions(r, opts))
+	identity.IssueSync, identity.PullRequests = repositoryCapabilities(provider, identityAPIOptions(r, opts), repositoryGongfengBound(r))
 	return identity
 }
 
@@ -284,7 +286,7 @@ func gongfengIdentity(path string, opts RepositoryIdentityOptions) RepositoryIde
 		Path:     path,
 		WebURL:   "https://" + host + "/" + path,
 	}
-	identity.IssueSync, identity.PullRequests = repositoryCapabilities(HostingProviderGongfeng, opts)
+	identity.IssueSync, identity.PullRequests = repositoryCapabilities(HostingProviderGongfeng, opts, true)
 	return identity
 }
 
@@ -310,6 +312,12 @@ func identityAPIOptions(r Repository, opts RepositoryIdentityOptions) Repository
 	switch r.GitHubAPIAccess {
 	case RepositoryAPIAccessConfigured, RepositoryAPIAccessInsufficient, RepositoryAPIAccessUnverified:
 		opts.GitHubAPI = r.GitHubAPIAccess
+	default:
+		// The owner has a credential, but this row predates the save-time
+		// permission probe or was saved before the credential existed.
+		// Credential presence is not read permission: report unverified until
+		// a probe says otherwise.
+		opts.GitHubAPI = RepositoryAPIAccessUnverified
 	}
 	return opts
 }
@@ -330,14 +338,25 @@ func repositoryIdentityFailure(reason string) RepositoryIdentity {
 	return RepositoryIdentity{IssueSync: capability, PullRequests: capability}
 }
 
-func repositoryCapabilities(provider HostingProvider, opts RepositoryIdentityOptions) (RepositoryCapability, RepositoryCapability) {
+// repositoryGongfengBound reports whether the stored row is in the shape the
+// Gongfeng connector selects: provider=gongfeng with a project id. Hosting
+// identity alone does not make a row syncable.
+func repositoryGongfengBound(r Repository) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Provider), "gongfeng") && strings.TrimSpace(r.GongfengProjectID) != ""
+}
+
+func repositoryCapabilities(provider HostingProvider, opts RepositoryIdentityOptions, gongfengBound bool) (RepositoryCapability, RepositoryCapability) {
 	switch provider {
 	case HostingProviderGitHub:
 		state, reason := githubAPICapability(opts.GitHubAPI)
 		return RepositoryCapability{State: state, Connector: "github", Reason: reason},
 			RepositoryCapability{State: state, Connector: "github", Reason: reason}
 	case HostingProviderGongfeng:
-		capability := RepositoryCapability{State: CapabilityAvailable, Connector: "gongfeng", Reason: "工单与 PR 沿用现有工蜂连接器；平台按仓库标识同步"}
+		if !gongfengBound {
+			capability := RepositoryCapability{State: CapabilityNeedsBinding, Connector: "gongfeng", Reason: "工蜂连接器只同步 provider=gongfeng 且带工蜂项目标识的仓库；请粘贴工蜂仓库网页地址后保存"}
+			return capability, capability
+		}
+		capability := RepositoryCapability{State: CapabilityUnverified, Connector: "gongfeng", Reason: "工单与 PR 沿用现有工蜂连接器；平台按仓库标识同步，保存时未校验该仓库的同步权限"}
 		return capability, capability
 	case HostingProviderCodeup:
 		return RepositoryCapability{
@@ -363,7 +382,7 @@ func githubAPICapability(access RepositoryAPIAccess) (CapabilityState, string) {
 	case RepositoryAPIAccessInsufficient:
 		return CapabilityNeedsCredentials, "GitHub 访问令牌没有读取该仓库的权限"
 	case RepositoryAPIAccessUnverified:
-		return CapabilityUnverified, "保存时未能完成 GitHub 权限校验（网络或超时）；凭据已配置，同步时会再次校验"
+		return CapabilityUnverified, "凭据已配置，但尚未完成 GitHub 权限校验；保存仓库或同步时会再次校验"
 	default:
 		return CapabilityNeedsCredentials, "项目 Owner 未配置 GitHub 访问令牌；SSH 密钥不能代替 GitHub API 凭据"
 	}

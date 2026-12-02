@@ -2151,7 +2151,7 @@ paths:
     post:
       tags: [Repositories]
       operationId: previewRepositoryIdentity
-      description: Resolve hosting identity and capability states for a pasted reference without saving a repository.
+      description: Resolve hosting identity and capability states for a pasted reference without saving a repository or probing GitHub; GitHub permission results come only from a repository save.
       requestBody:
         required: true
         content:
@@ -5680,7 +5680,7 @@ components:
     RepositoryCapabilitySummary:
       type: object
       readOnly: true
-      description: Compact bootstrap capability. One tracker state per repository; host, path and web URL stay on the single-repository read.
+      description: Compact bootstrap capability. One tracker state per repository; host, path and web URL stay on the single-repository read. pullState/pullReason appear only when the pull-request state differs from the issue state.
       properties:
         provider:
           type: string
@@ -5689,6 +5689,11 @@ components:
           type: string
           enum: [available, needs_credentials, needs_binding, unverified, unsupported]
         reason:
+          type: string
+        pullState:
+          type: string
+          enum: [available, needs_credentials, needs_binding, unverified, unsupported]
+        pullReason:
           type: string
     WorkBranchNaming:
       type: object
