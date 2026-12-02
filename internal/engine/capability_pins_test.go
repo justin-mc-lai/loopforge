@@ -85,6 +85,53 @@ func TestRunPinsFreezeCapabilityPackageVersion(t *testing.T) {
 	}
 }
 
+// One run may use two roles that pin different versions of the same package.
+// Both pins must survive: the pin key includes the version, so INSERT IGNORE
+// cannot keep only the first.
+func TestRunPinsRecordTwoVersionsOfOnePackage(t *testing.T) {
+	e, st := cvEEngine(t)
+	e.executeRuns = false
+	v1 := putCapabilityPackage(t, st, 1, "# v1")
+	v2 := putCapabilityPackage(t, st, 2, "# v2")
+	first := domain.AgentDefinition{
+		ID: "pin-v1-agent", Name: "pin v1 agent", ProjectID: "platform", ExecutorID: "mock",
+		CapabilityPackage: &domain.AgentCapabilityPackage{ID: v1.PackageID, Version: 1},
+	}
+	second := domain.AgentDefinition{
+		ID: "pin-v2-agent", Name: "pin v2 agent", ProjectID: "platform", ExecutorID: "mock",
+		CapabilityPackage: &domain.AgentCapabilityPackage{ID: v2.PackageID, Version: 2},
+	}
+	for _, agent := range []domain.AgentDefinition{first, second} {
+		if err := st.PutAgent(agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wf := domain.WorkflowDefinition{
+		ID: "pin-two-versions-workflow", Name: "pin two versions", ProjectID: "platform", SandboxProfileID: "test-native",
+		Nodes: []domain.WorkflowNode{
+			{ID: "v1", Name: "v1", Type: "agent", AgentID: first.ID, ExecutorID: "mock", MaxAttempts: 1},
+			{ID: "v2", Name: "v2", Type: "agent", AgentID: second.ID, ExecutorID: "mock", MaxAttempts: 1},
+		},
+		Edges: []domain.WorkflowEdge{{Source: "v1", Target: "v2"}},
+	}
+	if err := st.PutWorkflow(wf); err != nil {
+		t.Fatal(err)
+	}
+	run, err := e.Start(wf.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, pin := range st.RunAssetPins(run.ID) {
+		if pin.AssetKind == domain.RunAssetKindCapabilityPackage {
+			got[pin.Version] = pin.Hash
+		}
+	}
+	if len(got) != 2 || got[1] != v1.ManifestHash || got[2] != v2.ManifestHash {
+		t.Fatalf("capability pins = %+v want v1=%s v2=%s", got, v1.ManifestHash, v2.ManifestHash)
+	}
+}
+
 func TestRunStartRejectsMissingCapabilityPackageVersion(t *testing.T) {
 	e, st := cvEEngine(t)
 	e.executeRuns = false

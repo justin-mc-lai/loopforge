@@ -54,6 +54,9 @@ const (
 	CapabilityEntryMaxBytes   int64 = 10 << 20
 	CapabilityPackageMaxBytes int64 = 64 << 20
 	CapabilityPackageMaxFiles       = 500
+	// CapabilityPackagePathMaxBytes matches capability_package_files.path
+	// VARCHAR(512). MySQL counts characters, so a byte cap is never looser.
+	CapabilityPackagePathMaxBytes = 512
 )
 
 // CapabilityPackage is the stable identity of a bundle. Its metadata may be
