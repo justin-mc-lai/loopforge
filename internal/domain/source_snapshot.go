@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -194,13 +195,32 @@ func (p ExternalPerson) Key() ExternalPersonKey {
 }
 
 // Validate rejects a person without a stable external ID. A display name
-// alone is not an identity.
+// alone is not an identity. AvatarURL is a reference the renderer may load, so
+// it must be an absolute http(s) URL, never javascript: or data:.
 func (p ExternalPerson) Validate() error {
 	if strings.TrimSpace(p.Provider) == "" {
 		return fmt.Errorf("external person %q has no provider", p.DisplayName)
 	}
 	if strings.TrimSpace(p.ExternalID) == "" {
 		return fmt.Errorf("external person %q has no externalId; a display name does not identify a person", p.DisplayName)
+	}
+	if err := validateSourceWebURL(p.AvatarURL); err != nil {
+		return fmt.Errorf("external person %q avatarUrl: %w", p.DisplayName, err)
+	}
+	return nil
+}
+
+// validateSourceWebURL accepts an empty optional URL and absolute http(s) URLs
+// only. A connector must not smuggle a script or data URL into a value the
+// renderer treats as a link.
+func validateSourceWebURL(value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return fmt.Errorf("unsupported URL %q: only absolute http and https URLs are allowed", value)
 	}
 	return nil
 }
@@ -330,6 +350,11 @@ func (s IssueSourceSnapshot) Validate() error {
 			return err
 		}
 	}
+	if coverage[SourceFieldURL] == SourceCoveragePresent {
+		if err := validateSourceWebURL(s.URL); err != nil {
+			return fmt.Errorf("source snapshot %s: %w", SourceFieldURL, err)
+		}
+	}
 	if err := checkStatusCoverage(coverage[SourceFieldStatus], s.Status); err != nil {
 		return err
 	}
@@ -411,13 +436,22 @@ func (s IssueSourceSnapshot) Validate() error {
 		{SourceFieldCommentCount, s.CommentCount},
 		{SourceFieldAttachmentCount, s.AttachmentCount},
 	} {
-		if state := coverage[count.field]; state == SourceCoveragePresent {
+		state := coverage[count.field]
+		switch state {
+		case SourceCoveragePresent:
 			if count.value == nil {
 				return fmt.Errorf("source snapshot %s is present but missing", count.field)
 			}
-			continue
-		} else if count.value != nil {
-			return fmt.Errorf("source snapshot %s is %s but its count is set", count.field, state)
+		case SourceCoverageEmpty:
+			// empty is the field was read and its value is empty. For a count
+			// that is zero (an item with no comments); nil is also empty.
+			if count.value != nil && *count.value != 0 {
+				return fmt.Errorf("source snapshot %s is empty but its count is %d", count.field, *count.value)
+			}
+		default:
+			if count.value != nil {
+				return fmt.Errorf("source snapshot %s is %s but its count is set", count.field, state)
+			}
 		}
 	}
 	return nil
