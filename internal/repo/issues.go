@@ -241,7 +241,19 @@ func (r *IssuesRepo) saveIssueLocked(v domain.Issue, fromSync, existingOnly bool
 		}
 		return result.Error
 	}
-	return r.writeIssue(v)
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := upsert(tx, "issues", issueValues(v)); err != nil {
+			return err
+		}
+		if !fromSync || v.SourceSnapshot == nil {
+			return nil
+		}
+		link, ok := domain.NewIssueSourceLink(v.ID, *v.SourceSnapshot, time.Now().UTC())
+		if !ok {
+			return errors.New("issue source snapshot identity is incomplete")
+		}
+		return r.putIssueSourceLinkTx(tx, link)
+	})
 }
 
 func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly bool) (domain.Issue, error) {
@@ -282,6 +294,37 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 			v.Clarification.StartedAt = old.Clarification.StartedAt
 		}
 		preserveIssueDeliveryFields(&v, old)
+		if fromSync {
+			// Platform-owned fields never come from a tracker snapshot. The
+			// external people stay in SourceSnapshot; AssigneeUserID is the
+			// local execution owner.
+			v.AssigneeType = old.AssigneeType
+			v.AssigneeID = old.AssigneeID
+			v.AssigneeUserID = old.AssigneeUserID
+			v.Clarification = old.Clarification
+			incomingSnapshot := v.SourceSnapshot
+			if incomingSnapshot == nil {
+				// A sync without a snapshot must not erase the stored one.
+				v.SourceSnapshot = old.SourceSnapshot
+			} else {
+				snapshot, err := prepareSourceSnapshot(*incomingSnapshot, old.SourceSnapshot, now)
+				if err != nil {
+					return v, err
+				}
+				v.SourceSnapshot = &snapshot
+				// Same source body hash means the source did not change, so any
+				// difference in Description is a local edit and wins.
+				if old.SourceSnapshot != nil && incomingSnapshot.Description.ContentHash == old.SourceSnapshot.Description.ContentHash {
+					v.Description = old.Description
+				}
+			}
+		} else if v.SourceSnapshot != nil {
+			snapshot, err := prepareSourceSnapshot(*v.SourceSnapshot, old.SourceSnapshot, now)
+			if err != nil {
+				return v, err
+			}
+			v.SourceSnapshot = &snapshot
+		}
 	} else {
 		v.CreatedAt = now
 		if v.Number == 0 {
@@ -345,6 +388,29 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 	}
 	v.UpdatedAt = now
 	return v, nil
+}
+
+// prepareSourceSnapshot normalizes the connector-owned identity, preserves the
+// platform-owned intake time, and enforces the coverage contract before the
+// snapshot reaches storage.
+func prepareSourceSnapshot(snapshot domain.IssueSourceSnapshot, old *domain.IssueSourceSnapshot, now time.Time) (domain.IssueSourceSnapshot, error) {
+	snapshot.Provider = strings.TrimSpace(snapshot.Provider)
+	snapshot.Organization = strings.TrimSpace(snapshot.Organization)
+	snapshot.Space = strings.TrimSpace(snapshot.Space)
+	snapshot.WorkItemType = strings.TrimSpace(snapshot.WorkItemType)
+	snapshot.ExternalID = strings.TrimSpace(snapshot.ExternalID)
+	if old != nil && !old.IntakeAt.IsZero() {
+		snapshot.IntakeAt = old.IntakeAt
+	} else if snapshot.IntakeAt.IsZero() {
+		snapshot.IntakeAt = now
+	}
+	if snapshot.SyncedAt.IsZero() {
+		snapshot.SyncedAt = now
+	}
+	if err := snapshot.Validate(); err != nil {
+		return snapshot, err
+	}
+	return snapshot, nil
 }
 
 func (r *IssuesRepo) writeIssue(v domain.Issue) error {
