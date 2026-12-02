@@ -30,45 +30,61 @@ func MaterializeCapabilityPackage(dir string, version domain.CapabilityPackageVe
 	entries := make([]domain.CapabilityPackageEntry, len(version.Entries))
 	copy(entries, version.Entries)
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
+	// Regular files first, links last: a link can then never receive a later
+	// file write through its target.
 	for _, entry := range entries {
+		if entry.SymlinkTarget != "" {
+			continue
+		}
+		file, ok := files[entry.Path]
+		if err := materializeCapabilityFile(dir, version, entry, file, ok); err != nil {
+			os.RemoveAll(dir)
+			return err
+		}
+	}
+	for _, entry := range entries {
+		if entry.SymlinkTarget == "" {
+			continue
+		}
 		if err := domain.ValidateCapabilityPackagePath(entry.Path); err != nil {
 			os.RemoveAll(dir)
 			return err
 		}
-		file, ok := files[entry.Path]
-		if !ok {
+		if err := domain.ValidateCapabilitySymlinkTarget(entry.Path, entry.SymlinkTarget); err != nil {
 			os.RemoveAll(dir)
-			return fmt.Errorf("capability package %s has no payload for %q", domain.CapabilityPackageVersionLabel(version.PackageID, version.Version), entry.Path)
+			return err
 		}
 		target := filepath.Join(dir, filepath.FromSlash(entry.Path))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			os.RemoveAll(dir)
 			return err
 		}
-		if entry.SymlinkTarget != "" {
-			if err := domain.ValidateCapabilitySymlinkTarget(entry.Path, entry.SymlinkTarget); err != nil {
-				os.RemoveAll(dir)
-				return err
-			}
-			if err := os.Symlink(filepath.FromSlash(entry.SymlinkTarget), target); err != nil {
-				os.RemoveAll(dir)
-				return err
-			}
-			continue
-		}
-		mode := os.FileMode(domain.NormalizeSkillFileMode(file.Mode))
-		if err := os.WriteFile(target, file.Content, mode); err != nil {
-			os.RemoveAll(dir)
-			return err
-		}
-		// WriteFile applies the process umask; an explicit chmod keeps the
-		// frozen executable bit.
-		if err := os.Chmod(target, mode); err != nil {
+		if err := os.Symlink(filepath.FromSlash(entry.SymlinkTarget), target); err != nil {
 			os.RemoveAll(dir)
 			return err
 		}
 	}
 	return nil
+}
+
+func materializeCapabilityFile(dir string, version domain.CapabilityPackageVersion, entry domain.CapabilityPackageEntry, file domain.CapabilityPackageFile, present bool) error {
+	if err := domain.ValidateCapabilityPackagePath(entry.Path); err != nil {
+		return err
+	}
+	if !present {
+		return fmt.Errorf("capability package %s has no payload for %q", domain.CapabilityPackageVersionLabel(version.PackageID, version.Version), entry.Path)
+	}
+	target := filepath.Join(dir, filepath.FromSlash(entry.Path))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	mode := os.FileMode(domain.NormalizeSkillFileMode(file.Mode))
+	if err := os.WriteFile(target, file.Content, mode); err != nil {
+		return err
+	}
+	// WriteFile applies the process umask; an explicit chmod keeps the frozen
+	// executable bit.
+	return os.Chmod(target, mode)
 }
 
 func capabilityReportError(report domain.CapabilityIntegrityReport) string {

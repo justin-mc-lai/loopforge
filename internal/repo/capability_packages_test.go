@@ -100,10 +100,8 @@ func TestCapabilityPackageVersionIsImmutable(t *testing.T) {
 		t.Fatalf("stored payload changed: %q", payload["skills/a/SKILL.md"].Content)
 	}
 
-	if _, _, err := func() (domain.CapabilityPackageVersion, int, error) {
-		p2, v2, f2 := capabilityTestVersion(t, 2, map[string]domain.CapabilityPackageUpload{"skills/a/SKILL.md": {Content: "# v2"}})
-		return v2, 0, st.ImportCapabilityPackage(p2, v2, f2)
-	}(); err != nil {
+	p2, v2, f2 := capabilityTestVersion(t, 2, map[string]domain.CapabilityPackageUpload{"skills/a/SKILL.md": {Content: "# v2"}})
+	if err := st.ImportCapabilityPackage(p2, v2, f2); err != nil {
 		t.Fatalf("second version rejected: %v", err)
 	}
 	latest, ok := st.LatestCapabilityPackageVersion(pkg.ID)

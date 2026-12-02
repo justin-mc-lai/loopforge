@@ -118,6 +118,29 @@ func TestMaterializeCapabilityPackageFailsOnMissingOrMismatchedPayload(t *testin
 	}
 }
 
+func TestMaterializeCapabilityPackageLinksCannotCaptureLaterWrites(t *testing.T) {
+	in := domain.CapabilityPackageImport{
+		Package: domain.CapabilityPackage{
+			ID: "link-order", Name: "link order",
+			Source: domain.CapabilityPackageSource{Provider: "pstack"}, License: "MIT",
+		},
+		Version: 1,
+		Files: map[string]domain.CapabilityPackageUpload{
+			"skills/a/link":          {SymlinkTarget: "../beta"},
+			"skills/a/link/child.md": {Content: "# child"},
+			"skills/beta/SKILL.md":   {Content: "# beta"},
+		},
+	}
+	version, files, err := domain.BuildCapabilityPackageVersion(in, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "package")
+	if err := MaterializeCapabilityPackage(dir, version, files); err == nil {
+		t.Fatal("file written through a package symlink path")
+	}
+}
+
 // TestLegacySkillTreeStillSkipsMissingBinary proves the strict package path
 // did not change the legacy skill path: a skill whose binary ref has no
 // payload still materializes its text, exactly as before this PR.
