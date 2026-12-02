@@ -55,7 +55,7 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 			}
 			repos = visible
 		}
-		c.JSON(200, publicRepositoryViews(h.repo, repos))
+		c.JSON(200, domain.PublicRepositories(repos))
 		return
 	}
 	if c.Request.Method == http.MethodDelete {

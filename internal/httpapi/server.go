@@ -872,6 +872,10 @@ func (s *Server) bootstrap(c *gin.Context) {
 		}
 	}
 	projects = s.filterVisibleProjects(c.Request, projects)
+	owners := make(map[string]int64, len(projects))
+	for _, project := range projects {
+		owners[project.ID] = project.OwnerID
+	}
 	if allowedProjects, restricted := s.visibleProjectIDSet(c.Request); restricted {
 		visibleRepos := make([]domain.Repository, 0, len(repositories))
 		for _, r := range repositories {
@@ -895,7 +899,7 @@ func (s *Server) bootstrap(c *gin.Context) {
 		sponsoredModel = sharedModels[0]
 	}
 	c.JSON(200, map[string]any{
-		"businessDomains": businessDomains, "projects": domain.PublicProjects(projects), "repositories": publicRepositoryViews(s.repo, repositories),
+		"businessDomains": businessDomains, "projects": domain.PublicProjects(projects), "repositories": publicRepositoryViewsWithOwners(s.repo, repositories, func(projectID string) int64 { return owners[projectID] }),
 		"agents": catalogAgents(agents), "rules": rules, "skills": skills, "mcpServers": mcpServers,
 		"executors": executors, "sandboxes": sandboxes,
 		"workflows": workflows, "syncConfig": syncConfig, "scheduleJobs": scheduleJobs, "schedulerEnabled": schedulerEnabled(),

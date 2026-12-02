@@ -37,9 +37,27 @@ func publicRepositoryView(store *repo.Store, r domain.Repository) domain.Reposit
 	return domain.PublicRepositoryView(r, repositoryIdentityOptions(store, r.ProjectID))
 }
 
-func publicRepositoryViews(store *repo.Store, items []domain.Repository) []domain.RepositoryView {
+func publicRepositoryViewsWithOwners(store *repo.Store, items []domain.Repository, ownerID func(string) int64) []domain.RepositoryView {
+	credentials := make(map[int64]domain.RepositoryIdentityOptions)
 	return domain.PublicRepositoryViews(items, func(r domain.Repository) domain.RepositoryIdentityOptions {
-		return repositoryIdentityOptions(store, r.ProjectID)
+		owner := ownerID(strings.TrimSpace(r.ProjectID))
+		if owner <= 0 {
+			return domain.RepositoryIdentityOptions{}
+		}
+		if options, ok := credentials[owner]; ok {
+			return options
+		}
+		options := domain.RepositoryIdentityOptions{}
+		if items, err := store.GitHTTPCredentials(owner); err == nil {
+			for _, credential := range items {
+				if credential.Host == "github.com" {
+					options.GitHubAPI = domain.RepositoryAPIAccessConfigured
+					break
+				}
+			}
+		}
+		credentials[owner] = options
+		return options
 	})
 }
 
