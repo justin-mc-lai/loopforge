@@ -363,7 +363,30 @@ func canonicalCapabilityPath(name string) (string, error) {
 	if !utf8.ValidString(clean) {
 		return "", fmt.Errorf("能力包路径不是合法 UTF-8")
 	}
+	// The stored column is VARCHAR(512). MySQL counts characters while this
+	// cap counts bytes, so a path that passes here always fits there.
+	if len(clean) > CapabilityPackagePathMaxBytes {
+		return "", fmt.Errorf("能力包路径长度 %d 字节超过上限 %d", len(clean), CapabilityPackagePathMaxBytes)
+	}
 	return clean, nil
+}
+
+// validateCapabilityPathTree rejects an entry that is also the directory of
+// another entry. Importing both would build a manifest the materializer cannot
+// write: one path is a file, the other needs it to be a directory.
+func validateCapabilityPathTree(paths []string) error {
+	present := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		present[p] = true
+	}
+	for _, p := range paths {
+		for dir := path.Dir(p); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			if present[dir] {
+				return fmt.Errorf("能力包路径 %q 是条目，不能同时作为 %q 的目录", dir, p)
+			}
+		}
+	}
+	return nil
 }
 
 // ValidateCapabilityPackagePath reports whether p is a clean relative path
@@ -380,6 +403,9 @@ func ValidateCapabilitySymlinkTarget(filePath, target string) error {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return fmt.Errorf("符号链接 %q 缺少目标", filePath)
+	}
+	if len(target) > CapabilityPackagePathMaxBytes {
+		return fmt.Errorf("符号链接 %q 的目标长度 %d 字节超过上限 %d", filePath, len(target), CapabilityPackagePathMaxBytes)
 	}
 	if strings.ContainsAny(target, "\\\x00") || strings.HasPrefix(target, "/") || path.IsAbs(target) {
 		return fmt.Errorf("符号链接 %q 的目标 %q 非法", filePath, target)
@@ -476,6 +502,14 @@ func BuildCapabilityPackageVersion(in CapabilityPackageImport, now time.Time) (C
 			link = strings.TrimSpace(upload.SymlinkTarget)
 		}
 		files[clean] = CapabilityPackageFile{Content: data, Mode: mode, SymlinkTarget: link}
+	}
+
+	paths := make([]string, 0, len(files))
+	for name := range files {
+		paths = append(paths, name)
+	}
+	if err := validateCapabilityPathTree(paths); err != nil {
+		return CapabilityPackageVersion{}, nil, err
 	}
 
 	declared := make(map[string]CapabilityManifestEntry, len(in.Entries))
@@ -732,6 +766,13 @@ func VerifyCapabilityPackage(version CapabilityPackageVersion, files map[string]
 			ExpectedMode:   entry.UnixMode,
 		}
 		check.PathOK = ValidateCapabilityPackagePath(entry.Path) == nil
+		linkOK := true
+		if entry.SymlinkTarget != "" {
+			if err := ValidateCapabilitySymlinkTarget(entry.Path, entry.SymlinkTarget); err != nil {
+				linkOK = false
+				check.Reason = joinCapabilityReason(check.Reason, err.Error())
+			}
+		}
 		file, ok := files[entry.Path]
 		check.Present = ok
 		if ok {
@@ -748,7 +789,7 @@ func VerifyCapabilityPackage(version CapabilityPackageVersion, files map[string]
 			check.HashOK = strings.EqualFold(check.SHA256, entry.SHA256)
 			check.ModeOK = check.UnixMode == entry.UnixMode
 		}
-		if !check.PathOK {
+		if !check.PathOK || !linkOK {
 			report.Mismatched++
 		} else if !ok {
 			report.Missing++

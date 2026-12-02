@@ -53,6 +53,59 @@ func TestBuildCapabilityPackageRejectsDuplicateAndCollidingPaths(t *testing.T) {
 	}
 }
 
+func TestBuildCapabilityPackageRejectsFileDirectoryCollisions(t *testing.T) {
+	cases := map[string]map[string]CapabilityPackageUpload{
+		"file then child": {
+			"skills/a":          {Content: "file"},
+			"skills/a/SKILL.md": {Content: "# A"},
+		},
+		"child then file": {
+			"skills/a/SKILL.md": {Content: "# A"},
+			"skills/a":          {Content: "file"},
+		},
+		"link then child": {
+			"skills/a/link":          {SymlinkTarget: "../b"},
+			"skills/a/link/child.md": {Content: "# child"},
+			"skills/b/SKILL.md":      {Content: "# B"},
+		},
+	}
+	for name, files := range cases {
+		in := capabilityTestImport(files)
+		if _, _, err := BuildCapabilityPackageVersion(in, time.Now()); err == nil || !strings.Contains(err.Error(), "目录") {
+			t.Fatalf("%s accepted: %v", name, err)
+		}
+	}
+	// A directory and its own file still build.
+	ok := capabilityTestImport(map[string]CapabilityPackageUpload{
+		"skills/a/SKILL.md":       {Content: "# A"},
+		"skills/a/scripts/run.sh": {Content: "echo x", Mode: 0o755},
+	})
+	if _, _, err := BuildCapabilityPackageVersion(ok, time.Now()); err != nil {
+		t.Fatalf("directory tree rejected: %v", err)
+	}
+}
+
+func TestBuildCapabilityPackageRejectsOverlongPaths(t *testing.T) {
+	prefix := "skills/"
+	long := prefix + strings.Repeat("a", CapabilityPackagePathMaxBytes) + "/SKILL.md"
+	in := capabilityTestImport(map[string]CapabilityPackageUpload{long: {Content: "x"}})
+	if _, _, err := BuildCapabilityPackageVersion(in, time.Now()); err == nil || !strings.Contains(err.Error(), "长度") {
+		t.Fatalf("overlong path err = %v", err)
+	}
+
+	atCap := prefix + strings.Repeat("a", CapabilityPackagePathMaxBytes-len(prefix))
+	in = capabilityTestImport(map[string]CapabilityPackageUpload{atCap: {Content: "x"}})
+	if _, _, err := BuildCapabilityPackageVersion(in, time.Now()); err != nil {
+		t.Fatalf("path at cap rejected: %v", err)
+	}
+
+	target := "b/" + strings.Repeat("c", CapabilityPackagePathMaxBytes)
+	in = capabilityTestImport(map[string]CapabilityPackageUpload{"skills/a/link": {SymlinkTarget: target}})
+	if _, _, err := BuildCapabilityPackageVersion(in, time.Now()); err == nil || !strings.Contains(err.Error(), "目标长度") {
+		t.Fatalf("overlong link target err = %v", err)
+	}
+}
+
 func TestBuildCapabilityPackageRejectsManifestEntryWithoutPayload(t *testing.T) {
 	in := capabilityTestImport(map[string]CapabilityPackageUpload{"skills/a/SKILL.md": {Content: "a"}})
 	in.Entries = []CapabilityManifestEntry{{Path: "skills/missing/SKILL.md", SHA256: strings.Repeat("0", 64)}}
@@ -300,6 +353,30 @@ func TestBuildCapabilityPackageHookConfigNeedsApproval(t *testing.T) {
 	entry := version.Entries[0]
 	if entry.Kind != CapabilityKindHook || entry.Effect != CapabilityEffectProcess || entry.Status != CapabilityStatusNeedsApproval {
 		t.Fatalf("hook config = %+v", entry)
+	}
+}
+
+func TestVerifyCapabilityPackageRejectsEscapingSymlinkTarget(t *testing.T) {
+	in := capabilityTestImport(map[string]CapabilityPackageUpload{
+		"skills/a/SKILL.md": {Content: "# A"},
+		"skills/a/link":     {SymlinkTarget: "../b/SKILL.md"},
+		"skills/b/SKILL.md": {Content: "# B"},
+	})
+	version, files, err := BuildCapabilityPackageVersion(in, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range version.Entries {
+		if version.Entries[i].Path == "skills/a/link" {
+			version.Entries[i].SymlinkTarget = "../../../escape"
+		}
+	}
+	// Recompute so the only wrong thing is the link target, which the
+	// materializer would follow outside the package root.
+	version.ManifestHash = CapabilityManifestHash(version.Entries)
+	report := VerifyCapabilityPackage(version, files)
+	if report.OK || report.Mismatched == 0 {
+		t.Fatalf("escaping link target accepted: %+v", report)
 	}
 }
 

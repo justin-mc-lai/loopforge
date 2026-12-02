@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -126,15 +128,25 @@ func TestMaterializeCapabilityPackageLinksCannotCaptureLaterWrites(t *testing.T)
 		},
 		Version: 1,
 		Files: map[string]domain.CapabilityPackageUpload{
-			"skills/a/link":          {SymlinkTarget: "../beta"},
-			"skills/a/link/child.md": {Content: "# child"},
-			"skills/beta/SKILL.md":   {Content: "# beta"},
+			"skills/a/link":        {SymlinkTarget: "../beta"},
+			"skills/beta/SKILL.md": {Content: "# beta"},
 		},
 	}
 	version, files, err := domain.BuildCapabilityPackageVersion(in, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Import rejects a file below a link path. A tampered stored manifest can
+	// still list one, so materialization keeps its own refusal.
+	child := []byte("# child")
+	sum := sha256.Sum256(child)
+	files["skills/a/link/child.md"] = domain.CapabilityPackageFile{Content: child, Mode: 0o644}
+	version.Entries = append(version.Entries, domain.CapabilityPackageEntry{
+		Path: "skills/a/link/child.md", Kind: domain.CapabilityKindReference,
+		Size: int64(len(child)), SHA256: hex.EncodeToString(sum[:]), UnixMode: 0o644,
+		Effect: domain.CapabilityEffectNone, Status: domain.CapabilityStatusSupported,
+	})
+	version.ManifestHash = domain.CapabilityManifestHash(version.Entries)
 	dir := filepath.Join(t.TempDir(), "package")
 	if err := MaterializeCapabilityPackage(dir, version, files); err == nil {
 		t.Fatal("file written through a package symlink path")
