@@ -343,7 +343,11 @@ func (h *catalogHandlers) repository(c *gin.Context) {
 	if !h.requireProjectReader(c, repository.ProjectID) {
 		return
 	}
-	c.JSON(http.StatusOK, publicRepositoryView(h.repo, repository))
+	if queryFlag(c.Query("includeIdentity")) {
+		c.JSON(http.StatusOK, publicRepositoryView(h.repo, repository))
+		return
+	}
+	c.JSON(http.StatusOK, domain.PublicRepository(repository))
 }
 
 func (h *catalogHandlers) agents(c *gin.Context) {

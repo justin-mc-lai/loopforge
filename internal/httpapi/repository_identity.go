@@ -37,6 +37,14 @@ func publicRepositoryView(store *repo.Store, r domain.Repository) domain.Reposit
 	return domain.PublicRepositoryView(r, repositoryIdentityOptions(store, r.ProjectID))
 }
 
+func queryFlag(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
 func publicRepositoryViewsWithOwners(store *repo.Store, items []domain.Repository, ownerID func(string) int64) []domain.RepositoryView {
 	credentials := make(map[int64]domain.RepositoryIdentityOptions)
 	return domain.PublicRepositoryViews(items, func(r domain.Repository) domain.RepositoryIdentityOptions {

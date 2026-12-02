@@ -47,7 +47,7 @@ func TestRepositorySaveKeepsSSHCloneAndReportsHostingCapabilities(t *testing.T) 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rec := cvBRequest(t, f, http.MethodGet, "/api/repositories/"+githubSSH.ID, nil, true)
+	rec := cvBRequest(t, f, http.MethodGet, "/api/repositories/"+githubSSH.ID+"?includeIdentity=1", nil, true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read repository = %d: %s", rec.Code, rec.Body.String())
 	}
