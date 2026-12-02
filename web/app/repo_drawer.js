@@ -20,6 +20,100 @@ function syncRepoDrawerDetect(){
   $('#repoDrawerDetectPath').textContent=info.project;
   box.hidden=false;
 }
+let repoIdentityPreviewTimer=null,repoIdentityPreviewSeq=0;
+function repoCapabilityLabel(state){return {available:'可用',needs_credentials:'需要访问令牌',needs_binding:'待绑定',unverified:'未验证',unsupported:'手动处理'}[state]||'手动处理'}
+// repoIdentityOwnerContext tells the card who owns the project's GitHub
+// credential. Capability reads the Owner's credential, so a member's token
+// cannot fix a needs_credentials card.
+function repoIdentityOwnerContext(){
+  const project=(state.data.projects||[]).find(p=>p.id===repoDrawerState.projectId);
+  const ownerId=Number(project?.ownerId)||0,currentId=Number(state.currentUser?.id)||0;
+  const owner=(state.data.users||[]).find(u=>Number(u.id)===ownerId);
+  return {ownerKnown:!!project,ownerId,currentId,ownerName:owner?.chineseName||owner?.loginName||''};
+}
+// repoIdentityHTML renders the server's structured capability states. It never
+// inspects the URL itself: the server decides the hosting provider. The
+// compact bootstrap payload has one state; the full read adds host, path and
+// per-feature rows.
+function repoIdentityHTML(identity,context={}){
+  if(!identity||(!identity.provider&&!identity.host&&!identity.state&&!identity.issueSync?.state&&!identity.pullRequests?.state))return '';
+  const provider=identity.provider==='github'?'GitHub':identity.provider==='codeup'?'阿里云 Codeup':identity.provider==='gongfeng'?'工蜂':'未识别托管平台';
+  const issue=identity.issueSync||{state:identity.state,reason:identity.reason},pull=identity.pullRequests||(identity.pullState?{state:identity.pullState,reason:identity.pullReason||''}:issue);
+  const badge=cap=>{
+    const state=['available','needs_credentials','needs_binding','unverified','unsupported'].includes(cap.state)?cap.state:'unsupported';
+    return `<span class="repo-cap-badge is-${state}">${escapeHTML(repoCapabilityLabel(state))}</span>`;
+  };
+  const row=(label,cap)=>`<div class="repo-cap-row"><span>${label}</span>${badge(cap)}<small>${escapeHTML(cap.reason||'')}</small></div>`;
+  const head=identity.host||identity.path?`<code>${escapeHTML(identity.host||'')}${identity.path?'/'+escapeHTML(identity.path):''}</code>`:'';
+  let note='',action='';
+  if(identity.provider==='github'){
+    note=issue.state==='available'?'工单与 PR 使用 GitHub API；Git 克隆仍使用当前仓库地址。':'GitHub API 凭据与 SSH 密钥独立；SSH 能克隆不代表能读写工单。';
+    if(issue.state==='needs_credentials'){
+      const ownerId=Number(context.ownerId)||0,currentId=Number(context.currentId)||0;
+      if(context.ownerKnown&&!ownerId){
+        note='项目未设置 Owner；请先在项目设置中指定 Owner，再由该 Owner 配置 GitHub 访问令牌。';
+      }else if(ownerId&&ownerId!==currentId){
+        const owner=context.ownerName?`项目 Owner ${context.ownerName}`:'项目 Owner';
+        note=`GitHub 访问令牌由${owner}维护；当前登录用户不是 Owner，请让该 Owner 在自己的个人配置中配置访问令牌。`;
+      }else{
+        action='<button type="button" class="button ghost small" data-repo-identity-credentials>配置 GitHub 访问令牌</button>';
+      }
+    }
+  }else if(identity.provider==='codeup'){
+    note='仓库地址只能确认 Codeup，不能确定云效组织或空间。绑定后才导入工单，不会自动同步。';
+    action='<button type="button" class="button ghost small" data-repo-identity-yunxiao>云效绑定</button>';
+  }else if(identity.provider==='gongfeng'){
+    note=issue.state==='needs_binding'?'工蜂连接器只同步带工蜂项目标识的仓库。请粘贴工蜂仓库网页地址后保存，或先把该仓库保存为工蜂仓库。':'工单与 PR 使用现有工蜂连接器；这里不需要配置 GitHub 凭据。';
+  }else{
+    note='未识别托管平台；工单与 PR 需手动处理。';
+  }
+  return `<div class="repo-cap-head"><b>${provider}</b>${head}</div>${row('工单',issue)}${row('PR / MR',pull)}<p class="repo-cap-note">${escapeHTML(note)}</p>${action?`<div class="repo-cap-actions">${action}</div>`:''}`;
+}
+function renderRepoIdentity(identity,error){
+  const box=$('#repoDrawerIdentity');if(!box)return;
+  const picker=$('#repoDrawerForm [data-github-repositories]');
+  if(picker)picker.hidden=!!identity&&identity.provider!=='github';
+  const html=error?`<p class="repo-cap-error">${escapeHTML(error)}</p>`:repoIdentityHTML(identity,repoIdentityOwnerContext());
+  box.hidden=!html;
+  box.innerHTML=html;
+}
+// The full identity carries host, path and per-feature reasons; bootstrap
+// only carries the compact state. Load it once when an existing repository
+// opens, and never on a list render.
+async function loadRepoIdentity(repoId){
+  const seq=++repoIdentityPreviewSeq;
+  try{
+    const repository=await api(`/api/repositories/${encodeURIComponent(repoId)}?includeIdentity=1`);
+    if(seq===repoIdentityPreviewSeq&&repoDrawerOpen()&&repoDrawerState.repoId===repoId)renderRepoIdentity(repository.identity);
+  }catch(err){/* the compact capability stays on screen */}
+}
+// repoIdentityPreviewBody sends the same parsed clone and web URLs the save
+// path writes, so a pasted browse URL (github.com/owner/repo/tree/main)
+// previews with the same identity it will save with. Gongfeng web URLs also
+// carry their project id, which is what the connector selects.
+function repoIdentityPreviewBody(projectId,value){
+  const info=parseGongfengRepoURL(value),body={projectId,repoUrl:value,provider:info?.provider||''};
+  if(info?.cloneUrl)body.cloneUrl=info.cloneUrl;
+  if(info?.webUrl)body.webUrl=info.webUrl;
+  if(info?.project&&!['ssh','http','https'].includes(info.provider))body.gongfengProjectId=info.project;
+  return body;
+}
+function scheduleRepoIdentityPreview(){
+  const f=$('#repoDrawerForm');if(!f)return;
+  const value=f.elements.repoUrl.value.trim(),seq=++repoIdentityPreviewSeq;
+  clearTimeout(repoIdentityPreviewTimer);
+  if(!value){renderRepoIdentity(null);return}
+  const box=$('#repoDrawerIdentity');
+  if(box){box.hidden=false;box.innerHTML='<p class="repo-cap-loading">正在识别托管平台与工单能力…</p>'}
+  repoIdentityPreviewTimer=setTimeout(async()=>{
+    try{
+      const identity=await api('/api/repositories/identity',{method:'POST',body:JSON.stringify(repoIdentityPreviewBody(repoDrawerState.projectId,value))});
+      if(seq===repoIdentityPreviewSeq&&repoDrawerOpen())renderRepoIdentity(identity);
+    }catch(err){
+      if(seq===repoIdentityPreviewSeq&&repoDrawerOpen())renderRepoIdentity(null,err.message||'无法识别仓库能力');
+    }
+  },300);
+}
 function fillRepoBranchNaming(form,naming){
   const fields=form.elements;
   const prefix=naming?.mode==='prefix'?(naming.prefix??''):'feature/';
@@ -133,13 +227,18 @@ function openRepoDrawer(repoId=''){
   setRepoDrawerSwitch(repo?project.defaultRepositoryId===repo.id:!hasDefault);
   gitSSHKeyCache=null;
   repoDrawerError(false);syncRepoDrawerDetect();
+  if(repo?.capability)renderRepoIdentity(repo.capability);
+  else if(repo?.identity)renderRepoIdentity(repo.identity);
+  else renderRepoIdentity(null);
+  if(repo?.id)loadRepoIdentity(repo.id);
+  else if(repoAddress)scheduleRepoIdentityPreview();
   const drawer=$('#repoDrawer');
   drawer.inert=false;drawer.setAttribute('aria-hidden','false');
   drawer.classList.add('open');$('#repoDrawerScrim').classList.add('open');
   if(typeof mountGitHubRepoPicker==='function')mountGitHubRepoPicker(drawer.querySelector('[data-github-repositories]'),repository=>{
     f.elements.repoUrl.value=repository.html_url;
     f.elements.defaultBranch.value=repository.default_branch||'main';
-    syncRepoDrawerDetect();
+    syncRepoDrawerDetect();scheduleRepoIdentityPreview();
   });
   setTimeout(()=>f.elements.repoUrl.focus(),120);
 }
@@ -147,6 +246,8 @@ function closeRepoDrawer(opt){
   const drawer=$('#repoDrawer');if(!drawer||!drawer.classList.contains('open'))return;
   drawer.classList.remove('open');$('#repoDrawerScrim')?.classList.remove('open');
   drawer.setAttribute('aria-hidden','true');drawer.inert=true;
+  repoIdentityPreviewSeq++;
+  if(repoIdentityPreviewTimer){clearTimeout(repoIdentityPreviewTimer);repoIdentityPreviewTimer=null}
   const back=repoDrawerState.returnFocus;repoDrawerState.returnFocus=null;
   if(opt?.restoreFocus!==false&&back&&document.contains(back))back.focus?.();
 }
@@ -209,7 +310,7 @@ async function saveRepoDrawer(e){
 function bindRepoDrawer(){
   const f=$('#repoDrawerForm');if(!f||f.dataset.bound)return;f.dataset.bound='true';
   f.onsubmit=saveRepoDrawer;
-  f.elements.repoUrl.addEventListener('input',syncRepoDrawerDetect);
+  f.elements.repoUrl.addEventListener('input',()=>{syncRepoDrawerDetect();scheduleRepoIdentityPreview()});
   f.elements.name.addEventListener('input',()=>{repoDrawerState.nameTouched=!!f.elements.name.value.trim();syncRepoDrawerDetect()});
   f.elements.workBranchNamingMode.addEventListener('change',()=>syncRepoBranchNaming(f));
   f.elements.workBranchPrefix.addEventListener('change',()=>syncRepoBranchNaming(f));
@@ -220,6 +321,10 @@ function bindRepoDrawer(){
     if(manual)f.elements.workBranchCustomModel.focus();
   });
   $('#repoDrawerRename').onclick=()=>{repoDrawerState.nameTouched=true;$('#repoDrawerNameField').hidden=false;f.elements.name.focus();f.elements.name.select()};
+  $('#repoDrawerIdentity')?.addEventListener('click',e=>{
+    if(e.target.closest('[data-repo-identity-credentials]')){closeRepoDrawer();gotoCredential('gitHttpCredentials');return}
+    if(e.target.closest('[data-repo-identity-yunxiao]'))toast('云效绑定入口将在连接器配置中提供；当前不会自动同步','warn');
+  });
   $('#repoDrawerDefault').onclick=()=>setRepoDrawerSwitch(!$('#repoDrawerDefault').classList.contains('on'));
   $$('[data-repo-drawer-close]').forEach(b=>b.onclick=closeRepoDrawer);
   $('#repoDrawerScrim').onclick=closeRepoDrawer;

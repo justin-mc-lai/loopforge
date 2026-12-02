@@ -26,7 +26,7 @@ type Project struct {
 	OwnerID             int64             `json:"ownerId,omitempty"`
 	Members             []ProjectMember   `json:"members,omitempty"`
 	// MembersVersion is an opaque snapshot token for replacing the member list.
-	MembersVersion string              `json:"membersVersion,omitempty"`
+	MembersVersion  string              `json:"membersVersion,omitempty"`
 	RunEval         RunEvalPolicy       `json:"runEval,omitempty"`
 	SOPDetection    *SOPDetectionConfig `json:"sopDetection,omitempty"`
 	EvolutionBudget *EvoBudgetConfig    `json:"evolutionBudget,omitempty"`
@@ -153,23 +153,26 @@ func GitOnlyRepositoryProvider(provider string) bool {
 }
 
 type Repository struct {
-	ID                         string    `json:"id"`
-	ProjectID                  string    `json:"projectId"`
-	Provider                   string    `json:"provider"`
-	Name                       string    `json:"name"`
-	GongfengProjectID          string    `json:"gongfengProjectId"`
-	WebURL                     string    `json:"webUrl,omitempty"`
-	CloneURL                   string    `json:"cloneUrl,omitempty"`
-	DefaultBranch              string    `json:"defaultBranch"`
-	LocalPath                  string    `json:"localPath,omitempty"`
-	GitToken                   string    `json:"-"` // deprecated; credentials belong to users
-	GitHubCredentialConfigured bool      `json:"-"`
-	PipelineProjectID          int       `json:"pipelineProjectId,omitempty"`
-	PipelineDefID              int       `json:"pipelineDefId,omitempty"`
-	PipelineURLPattern         string    `json:"pipelineUrlPattern,omitempty"`
-	IntegrateBranch            string    `json:"integrateBranch,omitempty"`
-	CreatedAt                  time.Time `json:"createdAt"`
-	UpdatedAt                  time.Time `json:"updatedAt"`
+	ID                         string `json:"id"`
+	ProjectID                  string `json:"projectId"`
+	Provider                   string `json:"provider"`
+	Name                       string `json:"name"`
+	GongfengProjectID          string `json:"gongfengProjectId"`
+	WebURL                     string `json:"webUrl,omitempty"`
+	CloneURL                   string `json:"cloneUrl,omitempty"`
+	DefaultBranch              string `json:"defaultBranch"`
+	LocalPath                  string `json:"localPath,omitempty"`
+	GitToken                   string `json:"-"` // deprecated; credentials belong to users
+	GitHubCredentialConfigured bool   `json:"-"`
+	PipelineProjectID          int    `json:"pipelineProjectId,omitempty"`
+	PipelineDefID              int    `json:"pipelineDefId,omitempty"`
+	PipelineURLPattern         string `json:"pipelineUrlPattern,omitempty"`
+	IntegrateBranch            string `json:"integrateBranch,omitempty"`
+	// GitHubAPIAccess records the save-time permission probe for the project
+	// owner's github.com credential. It is internal state, not a public field.
+	GitHubAPIAccess RepositoryAPIAccess `json:"githubApiAccess,omitempty"`
+	CreatedAt       time.Time           `json:"createdAt"`
+	UpdatedAt       time.Time           `json:"updatedAt"`
 
 	WorkBranchNaming *WorkBranchNaming `json:"workBranchNaming,omitempty"`
 }
@@ -179,6 +182,7 @@ type Repository struct {
 func PublicRepository(r Repository) Repository {
 	r.GitHubCredentialConfigured = false
 	r.GitToken = ""
+	r.GitHubAPIAccess = ""
 	// Rows saved before credentials were rejected may still embed them.
 	r.CloneURL = StripURLCredentials(r.CloneURL)
 	r.WebURL = StripURLCredentials(r.WebURL)

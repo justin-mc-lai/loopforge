@@ -2134,6 +2134,12 @@ paths:
     get:
       tags: [Repositories]
       operationId: getRepository
+      parameters:
+        - name: includeIdentity
+          in: query
+          required: false
+          schema: {type: boolean}
+          description: Include the computed hosting identity and tracker capability states.
       responses:
         "200":
           $ref: "#/components/responses/Repository"
@@ -2141,6 +2147,36 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/repositories/identity:
+    post:
+      tags: [Repositories]
+      operationId: previewRepositoryIdentity
+      description: Resolve hosting identity and capability states for a pasted reference without saving a repository or probing GitHub; GitHub permission results come only from a repository save.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                projectId: {type: string}
+                repoUrl: {type: string}
+                url: {type: string}
+                provider: {type: string}
+                cloneUrl: {type: string}
+                webUrl: {type: string}
+                gongfengProjectId: {type: string}
+      responses:
+        "200":
+          description: Computed repository identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryIdentity"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/issues:
     get:
       tags: [Issues]
@@ -5592,6 +5628,14 @@ components:
           type: string
         workBranchNaming:
           $ref: "#/components/schemas/WorkBranchNaming"
+        identity:
+          $ref: "#/components/schemas/RepositoryIdentity"
+          readOnly: true
+          description: Present on save responses and single reads with includeIdentity=1; absent from lists and bootstrap.
+        capability:
+          $ref: "#/components/schemas/RepositoryCapabilitySummary"
+          readOnly: true
+          description: Present on bootstrap only. Compact tracker state; the full identity stays on the single-repository read.
         createdAt:
           type: string
           format: date-time
@@ -5600,6 +5644,57 @@ components:
           type: string
           format: date-time
           readOnly: true
+    RepositoryIdentity:
+      type: object
+      readOnly: true
+      description: Hosting identity and tracker capabilities computed from the stored repository; never stored.
+      properties:
+        provider:
+          type: string
+          enum: [github, codeup, gongfeng]
+        host:
+          type: string
+          example: github.com
+        path:
+          type: string
+          example: owner/repo
+        webUrl:
+          type: string
+          format: uri
+        issueSync:
+          $ref: "#/components/schemas/RepositoryCapability"
+        pullRequests:
+          $ref: "#/components/schemas/RepositoryCapability"
+    RepositoryCapability:
+      type: object
+      description: Tracker capability state. GitHub permission is probed once at repository save with a single bounded request; reads stay local.
+      properties:
+        state:
+          type: string
+          enum: [available, needs_credentials, needs_binding, unverified, unsupported]
+        connector:
+          type: string
+          example: github
+        reason:
+          type: string
+    RepositoryCapabilitySummary:
+      type: object
+      readOnly: true
+      description: Compact bootstrap capability. One tracker state per repository; host, path and web URL stay on the single-repository read. pullState/pullReason appear only when the pull-request state differs from the issue state.
+      properties:
+        provider:
+          type: string
+          enum: [github, codeup, gongfeng]
+        state:
+          type: string
+          enum: [available, needs_credentials, needs_binding, unverified, unsupported]
+        reason:
+          type: string
+        pullState:
+          type: string
+          enum: [available, needs_credentials, needs_binding, unverified, unsupported]
+        pullReason:
+          type: string
     WorkBranchNaming:
       type: object
       description: Naming settings for newly created SOP work branches. Repositories without settings use the feature/ prefix.

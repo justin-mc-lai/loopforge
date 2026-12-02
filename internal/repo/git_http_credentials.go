@@ -102,6 +102,21 @@ func (r *UsersRepo) GitHTTPCredentials(userID int64) ([]domain.GitHTTPCredential
 	return out, nil
 }
 
+// GitHTTPHostUsers reports which users have a credential for one normalized
+// HTTP(S) Git host. Bootstrap uses one query instead of loading every owner's
+// credential list.
+func (r *UsersRepo) GitHTTPHostUsers(host string) map[int64]bool {
+	out := map[int64]bool{}
+	var ids []int64
+	if err := r.DB.Model(&gitHTTPCredentialRow{}).Where("host = ?", host).Distinct().Pluck("user_id", &ids).Error; err != nil {
+		return out
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
+}
+
 // SaveGitHTTPCredential creates the credential for input.Host when existingID
 // is empty, otherwise updates that credential; an empty token keeps the
 // stored one. The host of an existing credential cannot change.

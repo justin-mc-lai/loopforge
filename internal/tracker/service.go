@@ -304,7 +304,7 @@ func (s *Service) PullAll(store IssueStoreAdapter) error {
 
 	repositories := store.Repositories()
 	for _, repo := range repositories {
-		if repo.Provider == "github" {
+		if _, ok := domain.RepositoryTrackerProject(repo); ok {
 			started := time.Now().UTC()
 			n, err := s.pullGitHubIssues(store, repo)
 			status, message := "success", fmt.Sprintf("GitHub: imported %d work items", n)
@@ -373,7 +373,10 @@ func (s *Service) PullScheduleJob(store IssueStoreAdapter, job domain.ScheduleJo
 		count := 0
 		var last error
 		for _, repo := range store.Repositories() {
-			if repo.Provider == "github" && (job.ProjectID == "" || repo.ProjectID == job.ProjectID) {
+			if _, ok := domain.RepositoryTrackerProject(repo); !ok {
+				continue
+			}
+			if job.ProjectID == "" || repo.ProjectID == job.ProjectID {
 				n, err := s.pullGitHubIssues(store, repo)
 				count += n
 				if err != nil {

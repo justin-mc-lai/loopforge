@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -55,7 +56,7 @@ func (h *usersHandlers) gitHTTPCredentials(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		if err := h.repo.SaveGitHTTPCredential(id, input.ID, cred); err != nil {
+		if err := saveGitHTTPCredential(h.repo, id, input.ID, cred); err != nil {
 			respondGitHTTPCredentialError(c, err)
 			return
 		}
@@ -64,6 +65,7 @@ func (h *usersHandlers) gitHTTPCredentials(c *gin.Context) {
 			respondGitHTTPCredentialError(c, err)
 			return
 		}
+		resetGitHubRepositoryAccess(h.repo, id)
 	}
 	creds, err := h.repo.GitHTTPCredentials(id)
 	if err != nil {
@@ -72,6 +74,45 @@ func (h *usersHandlers) gitHTTPCredentials(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, creds)
+}
+
+// saveGitHTTPCredential stores one credential and, for github.com, marks the
+// owner's stored repository probes unverified in the same path. Every writer
+// (settings, GitHub OAuth, acceptance import) goes through here, so none can
+// leave a probe from the previous token behind.
+func saveGitHTTPCredential(store *repo.Store, userID int64, existingID string, cred domain.GitHTTPCredentialSecret) error {
+	if err := store.SaveGitHTTPCredential(userID, existingID, cred); err != nil {
+		return err
+	}
+	if strings.EqualFold(cred.Host, "github.com") {
+		resetGitHubRepositoryAccess(store, userID)
+	}
+	return nil
+}
+
+// resetGitHubRepositoryAccess marks the stored permission result for every
+// repository the user owns as unverified, so a replaced token is not judged by
+// the old one. Unverified, not empty: credential presence alone must never
+// render as available. The next repository save probes again; reads stay local.
+func resetGitHubRepositoryAccess(store *repo.Store, userID int64) {
+	owned := map[string]bool{}
+	for _, project := range store.Projects() {
+		if project.OwnerID == userID {
+			owned[project.ID] = true
+		}
+	}
+	if len(owned) == 0 {
+		return
+	}
+	for _, repository := range store.Repositories() {
+		if !owned[repository.ProjectID] || repository.GitHubAPIAccess == "" {
+			continue
+		}
+		repository.GitHubAPIAccess = domain.RepositoryAPIAccessUnverified
+		if err := store.PutRepository(repository); err != nil {
+			log.Printf("reset GitHub repository access %s: %v", repository.ID, err)
+		}
+	}
 }
 
 func (h *usersHandlers) gitHTTPCredentialOwner(c *gin.Context) (int64, bool) {

@@ -438,6 +438,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.POST("/api/project-join-requests/:id/withdraw", api.projects.withdrawJoinRequest)
 	g.GET("/api/repositories", api.catalog.repositories)
 	g.POST("/api/repositories", api.catalog.repositories)
+	g.POST("/api/repositories/identity", api.catalog.repositoryIdentity)
 	g.PUT("/api/repositories", api.catalog.repositories)
 	g.DELETE("/api/repositories", api.catalog.repositories)
 	g.GET("/api/repositories/:id", api.catalog.repository)
@@ -836,8 +837,9 @@ func (s *Server) bootstrap(c *gin.Context) {
 	var syncConfig domain.SyncConfig
 	var scheduleJobs []domain.ScheduleJob
 	var users []domain.User
+	var githubOwners map[int64]bool
 	var load stdsync.WaitGroup
-	load.Add(12)
+	load.Add(13)
 	go func() { defer load.Done(); projects = s.repo.Projects() }()
 	go func() { defer load.Done(); repositories = s.repo.Repositories() }()
 	go func() { defer load.Done(); agents = s.repo.Agents() }()
@@ -853,6 +855,7 @@ func (s *Server) bootstrap(c *gin.Context) {
 		scheduleJobs = s.schedule.visibleScheduleJobs(c.Request, s.repo.ScheduleJobs())
 	}()
 	go func() { defer load.Done(); users = s.repo.Users() }()
+	go func() { defer load.Done(); githubOwners = s.repo.GitHTTPHostUsers("github.com") }()
 	load.Wait()
 	businessDomains, err := s.repo.BusinessDomains()
 	if err != nil {
@@ -871,6 +874,10 @@ func (s *Server) bootstrap(c *gin.Context) {
 		}
 	}
 	projects = s.filterVisibleProjects(c.Request, projects)
+	owners := make(map[string]int64, len(projects))
+	for _, project := range projects {
+		owners[project.ID] = project.OwnerID
+	}
 	if allowedProjects, restricted := s.visibleProjectIDSet(c.Request); restricted {
 		visibleRepos := make([]domain.Repository, 0, len(repositories))
 		for _, r := range repositories {
@@ -894,7 +901,7 @@ func (s *Server) bootstrap(c *gin.Context) {
 		sponsoredModel = sharedModels[0]
 	}
 	c.JSON(200, map[string]any{
-		"businessDomains": businessDomains, "projects": domain.PublicProjects(projects), "repositories": domain.PublicRepositories(repositories),
+		"businessDomains": businessDomains, "projects": domain.PublicProjects(projects), "repositories": publicRepositorySummaries(repositories, owners, githubOwners),
 		"agents": catalogAgents(agents), "rules": rules, "skills": skills, "mcpServers": mcpServers,
 		"executors": executors, "sandboxes": sandboxes,
 		"workflows": workflows, "syncConfig": syncConfig, "scheduleJobs": scheduleJobs, "schedulerEnabled": schedulerEnabled(),

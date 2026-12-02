@@ -53,11 +53,17 @@ curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X PUT \
 
 ### `GET /api/repositories/{id}`
 
-返回一个脱敏后的 `Repository`；不存在返回 `404 {"error":"repository not found"}`。
+返回一个脱敏后的 `Repository`；不存在返回 `404 {"error":"repository not found"}`。默认响应保持精简；传 `includeIdentity=1` 时额外返回 `identity`（托管平台、规范主机、仓库路径与 `issueSync` / `pullRequests` 能力状态）。
+
+### `POST /api/repositories/identity`
+
+只读预览贴入的仓库地址，不保存仓库。请求体可带 `projectId`、`repoUrl`、`provider`、`cloneUrl`、`webUrl`、`gongfengProjectId` 等字段，返回 `RepositoryIdentity`。能力状态由服务端计算，前端不根据 URL 子串判断。预览不访问 GitHub，也不写仓库行：GitHub 凭据缺失时返回 `needs_credentials`；凭据存在但还没有任何探测结果时返回 `unverified`（未校验，保存时才探测）；Codeup 返回 `needs_binding`（云效组织/空间需另行绑定，不会自动同步）；工蜂网页地址返回 `unverified`（沿用现有工蜂连接器，保存时不校验仓库同步权限），只有工蜂 SSH 地址、还没绑定工蜂项目标识时返回 `needs_binding`；未知主机返回 `unsupported`。
+
+GitHub 权限只在 `POST|PUT /api/repositories` 保存时探测：一次 `GET /repos/{owner}/{repo}`，2 秒上限，结果记录在仓库行。成功才返回 `available`；401/403/404 记录 `insufficient` 并渲染 `needs_credentials`；网络、超时或 5xx 记录 `unverified`。凭据存在但从没探测过的已有仓库也按 `unverified` 渲染，不会因为“有凭据”就显示可用。替换 github.com 凭据（设置页、GitHub OAuth 或验收导入）都会把该 Owner 仓库的旧探测结果重置为 `unverified`。渲染和列表读取不再访问 GitHub。`GET /api/bootstrap` 的 `repositories` 只带一个精简 `capability`（`provider` + `state` + `reason`；PR 状态与工单不同时再带 `pullState` / `pullReason`，例如 Codeup 的工单 `needs_binding` 而 PR 仍为 `unsupported`），完整 `identity` 仍只在保存响应和 `GET /api/repositories/{id}?includeIdentity=1` 返回。能力按项目 Owner 的凭据计算；未设置项目 Owner 的项目无法配置该凭据，其他成员看到的 `needs_credentials` 需要该 Owner 在自己的个人配置中配置令牌。
 
 ### `POST|PUT /api/repositories`
 
-新建或按 `id` 更新。`projectId` 必填，可用 `repoUrl` 粘贴仓库地址。平台识别 GitHub 和部署适配器；其他 HTTPS 地址使用 `https`，显式 SSH 地址使用 `ssh`，不转换传输协议。`name` 可从地址推断，`defaultBranch` 默认 `main`，`id` 为空时服务生成。凭据通过 `/api/users/{id}/git-http-credentials` 或 `/api/users/{id}/git-ssh-keys` 管理。HTTPS 使用标准 Git credential helper；SSH 密钥可克隆和推送，创建 PR/MR 仍需要托管平台的访问令牌，由 Agent 节点完成。成功 `200` 返回仓库；校验失败 `400`。
+新建或按 `id` 更新。`projectId` 必填，可用 `repoUrl` 粘贴仓库地址。平台识别 GitHub 和部署适配器；其他 HTTPS 地址使用 `https`，显式 SSH 地址使用 `ssh`，不转换传输协议。GitHub SSH 保留原 SSH clone URL，同时返回 `identity`，SSH 密钥与 GitHub API 凭据独立。`name` 可从地址推断，`defaultBranch` 默认 `main`，`id` 为空时服务生成。凭据通过 `/api/users/{id}/git-http-credentials` 或 `/api/users/{id}/git-ssh-keys` 管理。HTTPS 使用标准 Git credential helper；SSH 密钥可克隆和推送，创建 PR/MR 仍需要托管平台的访问令牌，由 Agent 节点完成。成功 `200` 返回仓库；校验失败 `400`。
 
 ```bash
 curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X POST \

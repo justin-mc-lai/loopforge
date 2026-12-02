@@ -30,7 +30,8 @@ func (s *Service) githubClient(project string) (*githubClient, error) {
 	var token string
 	if s.projectAuth != nil {
 		for _, repo := range s.projectAuth.Repositories() {
-			if repo.Provider != "github" || repo.GongfengProjectID != project {
+			repoProject, ok := domain.RepositoryTrackerProject(repo)
+			if !ok || repoProject != project {
 				continue
 			}
 			if p, found := s.projectAuth.Project(repo.ProjectID); found {
@@ -64,7 +65,8 @@ func (s *Service) githubClientForRun(project, localProjectID, gitToken string) (
 		return g, "首个绑定该仓库的项目 Owner 的 Git Token", nil
 	}
 	for _, repo := range s.projectAuth.Repositories() {
-		if repo.Provider != "github" || repo.GongfengProjectID != project || repo.ProjectID != local {
+		repoProject, ok := domain.RepositoryTrackerProject(repo)
+		if !ok || repoProject != project || repo.ProjectID != local {
 			continue
 		}
 		g.token = ""
@@ -258,7 +260,11 @@ func (s *Service) githubMergeBranch(project, branch, target, title, description 
 // issues for projects whose Owner has no access, and break the import of
 // projects whose Owner does.
 func (s *Service) pullGitHubIssues(store IssueStoreAdapter, repo domain.Repository) (int, error) {
-	g, _, err := s.githubClientForRun(repo.GongfengProjectID, repo.ProjectID, "")
+	project, ok := domain.RepositoryTrackerProject(repo)
+	if !ok {
+		return 0, fmt.Errorf("repository %s has no GitHub hosting identity", repo.ID)
+	}
+	g, _, err := s.githubClientForRun(project, repo.ProjectID, "")
 	if err != nil {
 		return 0, err
 	}
