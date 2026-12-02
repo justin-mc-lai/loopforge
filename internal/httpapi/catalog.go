@@ -365,10 +365,20 @@ func (h *catalogHandlers) agents(c *gin.Context) {
 		return
 	}
 	if c.Request.Method == http.MethodPut {
+		// The shipped full-object editor does not send capabilityPackage. An
+		// omitted field keeps the stored binding; an explicit null clears it,
+		// so presence must be read from the raw body before decoding.
+		var fields map[string]json.RawMessage
+		peekJSON(c, &fields)
+		_, capabilityPackagePresent := fields["capabilityPackage"]
 		var v domain.AgentDefinition
 		if decode(c, &v) && v.ID != "" {
 			v.ID, v.ProjectID = strings.TrimSpace(v.ID), strings.TrimSpace(v.ProjectID)
-			if existing, ok := h.repo.Agent(v.ID); ok {
+			existing, hadExisting := h.repo.Agent(v.ID)
+			if hadExisting && !capabilityPackagePresent {
+				v.CapabilityPackage = existing.CapabilityPackage
+			}
+			if hadExisting {
 				// A role without a project is platform-wide: every project can
 				// use it, so only administrators may change it, as for rules
 				// and skills (assetWriteGuard).
@@ -405,7 +415,6 @@ func (h *catalogHandlers) agents(c *gin.Context) {
 				c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
-			existing, hadExisting := h.repo.Agent(v.ID)
 			if hadExisting && existing.Shared && !v.Shared && h.sharedScheduleReferences("agent", v.ID) {
 				c.JSON(http.StatusConflict, map[string]string{"error": "该角色仍被共享任务引用，不能取消共享"})
 				return

@@ -312,12 +312,19 @@ type assetVersionRow struct {
 func (assetVersionRow) TableName() string { return "asset_versions" }
 
 type runAssetPinRow struct {
-	RunID     string     `gorm:"column:run_id;primaryKey;size:64"`
-	AssetKind string     `gorm:"column:asset_kind;primaryKey;size:16"`
-	AssetID   string     `gorm:"column:asset_id;primaryKey;size:128"`
-	Version   int        `gorm:"column:version"`
-	Hash      string     `gorm:"column:hash;size:32"`
-	Created   *time.Time `gorm:"column:created_at"`
+	RunID string `gorm:"column:run_id;primaryKey;size:64"`
+	// AssetKind stores the 18-byte capability_package pin kind, so the
+	// column is wider than the evolution-only 16 in migration 043. Migration
+	// 051 widens the existing MySQL column.
+	AssetKind string `gorm:"column:asset_kind;primaryKey;size:32"`
+	AssetID   string `gorm:"column:asset_id;primaryKey;size:128"`
+	// Version is part of the key: one run may bind two agents to different
+	// versions of the same package, and both pins must survive.
+	Version int `gorm:"column:version;primaryKey"`
+	// Hash is 64 characters for a capability package manifest hash. Evolution
+	// content hashes stay 16 characters; migration 051 widens this column.
+	Hash    string     `gorm:"column:hash;size:64"`
+	Created *time.Time `gorm:"column:created_at"`
 }
 
 func (runAssetPinRow) TableName() string { return "run_asset_pins" }
@@ -1075,7 +1082,10 @@ func (r *EvolutionRepo) RunAssetPins(runID string) []domain.RunAssetPin {
 		if out[i].AssetKind != out[j].AssetKind {
 			return out[i].AssetKind < out[j].AssetKind
 		}
-		return out[i].AssetID < out[j].AssetID
+		if out[i].AssetID != out[j].AssetID {
+			return out[i].AssetID < out[j].AssetID
+		}
+		return out[i].Version < out[j].Version
 	})
 	return out
 }
@@ -1093,7 +1103,17 @@ func (r *EvolutionRepo) RunIDsPinnedTo(kind, id string, since time.Time, limit i
 	if err := q.Order("created_at DESC").Limit(limit).Pluck("run_id", &ids).Error; err != nil {
 		return nil
 	}
-	return ids
+	// A run can pin two versions of one package; list the run once.
+	unique := ids[:0]
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	return unique
 }
 
 // AssetPinsBetween lists pins of an asset created in [since, until), newest

@@ -289,6 +289,7 @@ func (e *Engine) recordRunAssetPins(run domain.Run) {
 	now := time.Now().UTC()
 	seen := map[string]bool{}
 	var pins []domain.RunAssetPin
+	var usedAgents []domain.AgentDefinition
 	add := func(kind, id, content string) {
 		key := kind + ":" + id
 		if id == "" || seen[key] {
@@ -322,6 +323,7 @@ func (e *Engine) recordRunAssetPins(run domain.Run) {
 			continue
 		}
 		agent = applyReplayAgent(e.repo, agent, run)
+		usedAgents = append(usedAgents, agent)
 		add(domain.EvoAssetAgent, agent.ID, agent.Prompt)
 		for _, ruleID := range agent.Rules {
 			if rule, found := e.repo.Rule(ruleID); found {
@@ -333,6 +335,10 @@ func (e *Engine) recordRunAssetPins(run domain.Run) {
 		if rule.Global && ruleTargetsWorkflow(rule, run.WorkflowID) && (rule.ProjectID == run.ExecutionContext.ProjectID || rule.Shared) {
 			add(domain.EvoAssetRule, rule.ID, ruleContent(rule))
 		}
+	}
+	for _, pin := range e.capabilityPackagePins(run, usedAgents) {
+		pin.CreatedAt = now
+		pins = append(pins, pin)
 	}
 	if err := e.repo.PutRunAssetPins(pins); err != nil {
 		log.Printf("run asset pins %s: %v", run.ID, err)

@@ -367,14 +367,22 @@ func (d deps) allowStoredAsset(c *gin.Context, kind, id string) bool {
 	return d.requireProjectWriter(c, project)
 }
 
+// peekJSONLimit matches the 2 MiB cap decode applies by default, so every body
+// a peeking handler accepts is decoded from the peek in full. A larger body is
+// never buffered: the prefix read stops here and the handler's own decode
+// still sees the rest and rejects the request as too large.
+const peekJSONLimit = 2 << 20
+
 // peekJSON decodes the request body without consuming it for the handler.
 func peekJSON(c *gin.Context, v any) {
 	if c.Request.Body == nil {
 		return
 	}
-	raw, err := io.ReadAll(c.Request.Body)
-	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
-	if err == nil {
-		_ = json.Unmarshal(raw, v)
+	body := c.Request.Body
+	prefix, err := io.ReadAll(io.LimitReader(body, peekJSONLimit+1))
+	c.Request.Body = io.NopCloser(io.MultiReader(bytes.NewReader(prefix), body))
+	if err != nil || int64(len(prefix)) > peekJSONLimit {
+		return
 	}
+	_ = json.Unmarshal(prefix, v)
 }

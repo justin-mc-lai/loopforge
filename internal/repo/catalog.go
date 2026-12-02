@@ -103,6 +103,35 @@ func (r *CatalogRepo) PutAgent(v domain.AgentDefinition) error {
 	if strings.TrimSpace(v.ID) == "" || strings.TrimSpace(v.Name) == "" {
 		return errors.New("agent id and name are required")
 	}
+	v.ID = strings.TrimSpace(v.ID)
+	old, hadOld := r.Agent(v.ID)
+	if v.CapabilityPackage != nil {
+		ref := *v.CapabilityPackage
+		ref.ID = strings.TrimSpace(ref.ID)
+		if err := domain.ValidateAgentCapabilityPackage(&ref); err != nil {
+			return err
+		}
+		if r.packages == nil {
+			return errors.New("capability package store is not available")
+		}
+		pkg, ok := r.packages.CapabilityPackage(ref.ID)
+		if !ok {
+			return fmt.Errorf("能力包 %q 不存在", ref.ID)
+		}
+		// An unrelated edit of a role that already bounds this exact version
+		// must keep working after the package is disabled. Only a new or
+		// changed binding is rejected.
+		unchanged := hadOld && old.CapabilityPackage != nil &&
+			strings.TrimSpace(old.CapabilityPackage.ID) == ref.ID &&
+			old.CapabilityPackage.Version == ref.Version
+		if pkg.Disabled && !unchanged {
+			return fmt.Errorf("能力包 %q 已禁用，不能绑定新角色", ref.ID)
+		}
+		if _, ok := r.packages.CapabilityPackageVersion(ref.ID, ref.Version); !ok {
+			return fmt.Errorf("能力包版本 %s 不存在", domain.CapabilityPackageVersionLabel(ref.ID, ref.Version))
+		}
+		v.CapabilityPackage = &ref
+	}
 	if v.Loop.Enabled {
 		if v.Loop.MaxIterations < 1 || v.Loop.MaxIterations > 12 {
 			return errors.New("agent loop maxIterations must be between 1 and 12")
@@ -158,7 +187,7 @@ func (r *CatalogRepo) PutAgent(v domain.AgentDefinition) error {
 	v.UpdatedAt = time.Now().UTC()
 	v.Rules = normalizeRefs(v.Rules, "rules/")
 	v.Skills = normalizeRefs(v.Skills, "skills/")
-	if old, ok := r.Agent(v.ID); ok {
+	if hadOld {
 		v.ProjectID = domain.KeepCatalogProjectID(v.ProjectID, old.ProjectID)
 		if err := r.snapshotRevision("agent", old.ID, old.Name, old.Version, 0, old); err != nil {
 			return err
