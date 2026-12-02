@@ -105,6 +105,8 @@ html[data-theme="dark"] #sopsView {
 }
 
 #sopsView .sop-card .sop-requirements { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+#sopsView .sop-card .sop-preset-note { display: flex; flex-direction: column; gap: 2px; margin: 10px 0 0; padding: 0; color: var(--hui-secondary); font-size: 12px; line-height: 1.5; }
+#sopsView .sop-card .sop-preset-note-label { color: var(--hui-text); font-weight: 500; }
 
 #sopsView .sop-kpis {
   display: grid;

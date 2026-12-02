@@ -1,0 +1,72 @@
+/* 执行前检查：状态只用 Harness 令牌着色，不铺常驻彩色底。 */
+#preflightPanel.preflight-panel {
+  color: var(--hui-text);
+}
+#preflightPanel .preflight-hint {
+  margin: 0;
+  color: var(--hui-muted);
+  font-size: 12.5px;
+}
+#preflightPanel .preflight-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#preflightPanel .preflight-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hui-border-soft);
+}
+#preflightPanel .preflight-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+#preflightPanel .preflight-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#preflightPanel .preflight-item-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+#preflightPanel .preflight-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--hui-muted);
+  font-size: 12px;
+}
+#preflightPanel .preflight-state[data-tone="success"] { color: var(--hui-success); }
+#preflightPanel .preflight-state[data-tone="error"] { color: var(--hui-error); }
+#preflightPanel .preflight-state[data-tone="warn"] { color: var(--hui-warn); }
+#preflightPanel .preflight-state[data-tone="muted"] { color: var(--hui-muted); }
+#preflightPanel .preflight-state svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+#preflightPanel .preflight-item-reason {
+  margin: 5px 0 0;
+  color: var(--hui-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+#preflightPanel .preflight-error {
+  color: var(--hui-error);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+#preflightPanel .preflight-hint .harness-icon,
+#preflightPanel .preflight-hint .agent-icon {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #preflightPanel .preflight-hint .harness-icon,
+  #preflightPanel .preflight-hint .agent-icon {
+    animation: none;
+  }
+}
