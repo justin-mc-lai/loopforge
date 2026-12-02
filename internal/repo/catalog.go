@@ -104,6 +104,7 @@ func (r *CatalogRepo) PutAgent(v domain.AgentDefinition) error {
 		return errors.New("agent id and name are required")
 	}
 	v.ID = strings.TrimSpace(v.ID)
+	old, hadOld := r.Agent(v.ID)
 	if v.CapabilityPackage != nil {
 		ref := *v.CapabilityPackage
 		ref.ID = strings.TrimSpace(ref.ID)
@@ -117,7 +118,13 @@ func (r *CatalogRepo) PutAgent(v domain.AgentDefinition) error {
 		if !ok {
 			return fmt.Errorf("能力包 %q 不存在", ref.ID)
 		}
-		if pkg.Disabled {
+		// An unrelated edit of a role that already bounds this exact version
+		// must keep working after the package is disabled. Only a new or
+		// changed binding is rejected.
+		unchanged := hadOld && old.CapabilityPackage != nil &&
+			strings.TrimSpace(old.CapabilityPackage.ID) == ref.ID &&
+			old.CapabilityPackage.Version == ref.Version
+		if pkg.Disabled && !unchanged {
 			return fmt.Errorf("能力包 %q 已禁用，不能绑定新角色", ref.ID)
 		}
 		if _, ok := r.packages.CapabilityPackageVersion(ref.ID, ref.Version); !ok {
@@ -180,7 +187,7 @@ func (r *CatalogRepo) PutAgent(v domain.AgentDefinition) error {
 	v.UpdatedAt = time.Now().UTC()
 	v.Rules = normalizeRefs(v.Rules, "rules/")
 	v.Skills = normalizeRefs(v.Skills, "skills/")
-	if old, ok := r.Agent(v.ID); ok {
+	if hadOld {
 		v.ProjectID = domain.KeepCatalogProjectID(v.ProjectID, old.ProjectID)
 		if err := r.snapshotRevision("agent", old.ID, old.Name, old.Version, 0, old); err != nil {
 			return err
