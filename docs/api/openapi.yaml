@@ -5631,7 +5631,11 @@ components:
         identity:
           $ref: "#/components/schemas/RepositoryIdentity"
           readOnly: true
-          description: Present on save responses, bootstrap, and single reads with includeIdentity=1.
+          description: Present on save responses and single reads with includeIdentity=1; absent from lists and bootstrap.
+        capability:
+          $ref: "#/components/schemas/RepositoryCapabilitySummary"
+          readOnly: true
+          description: Present on bootstrap only. Compact tracker state; the full identity stays on the single-repository read.
         createdAt:
           type: string
           format: date-time
@@ -5647,7 +5651,7 @@ components:
       properties:
         provider:
           type: string
-          enum: [github, codeup]
+          enum: [github, codeup, gongfeng]
         host:
           type: string
           example: github.com
@@ -5663,13 +5667,27 @@ components:
           $ref: "#/components/schemas/RepositoryCapability"
     RepositoryCapability:
       type: object
+      description: Tracker capability state. GitHub permission is probed once at repository save with a single bounded request; reads stay local.
       properties:
         state:
           type: string
-          enum: [available, needs_credentials, needs_binding, unsupported]
+          enum: [available, needs_credentials, needs_binding, unverified, unsupported]
         connector:
           type: string
           example: github
+        reason:
+          type: string
+    RepositoryCapabilitySummary:
+      type: object
+      readOnly: true
+      description: Compact bootstrap capability. One tracker state per repository; host, path and web URL stay on the single-repository read.
+      properties:
+        provider:
+          type: string
+          enum: [github, codeup, gongfeng]
+        state:
+          type: string
+          enum: [available, needs_credentials, needs_binding, unverified, unsupported]
         reason:
           type: string
     WorkBranchNaming:
