@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -84,16 +85,43 @@ type AgentDefinition struct {
 	// KnowledgeBase binds the reserved read-only agentflow-knowledge MCP and
 	// the built-in knowledge usage rule. Upstream credentials stay on the
 	// platform; the role only receives a short-lived project-scoped token.
-	KnowledgeBase   bool                     `json:"knowledgeBase,omitempty"`
-	Hooks           []AgentHook              `json:"hooks,omitempty"`
-	ExecutorID      string                   `json:"executorId,omitempty"`
-	Model           string                   `json:"model,omitempty"`
-	Effort          string                   `json:"effort,omitempty"`
-	Loop            AgentLoopPolicy          `json:"loop"`
-	Interventions   []HumanInterventionPoint `json:"interventions,omitempty"`
-	ArtifactOutputs []ArtifactContract       `json:"artifactOutputs,omitempty"`
-	Verification    []VerificationGate       `json:"verification"`
-	UpdatedAt       time.Time                `json:"updatedAt"`
+	KnowledgeBase bool        `json:"knowledgeBase,omitempty"`
+	Hooks         []AgentHook `json:"hooks,omitempty"`
+	ExecutorID    string      `json:"executorId,omitempty"`
+	Model         string      `json:"model,omitempty"`
+	Effort        string      `json:"effort,omitempty"`
+	// CapabilityPackage pins this role to one immutable capability package
+	// version. Run start freezes the version and manifest hash as a
+	// capability_package run asset pin, so a later package version never
+	// changes a run that already started.
+	CapabilityPackage *AgentCapabilityPackage  `json:"capabilityPackage,omitempty"`
+	Loop              AgentLoopPolicy          `json:"loop"`
+	Interventions     []HumanInterventionPoint `json:"interventions,omitempty"`
+	ArtifactOutputs   []ArtifactContract       `json:"artifactOutputs,omitempty"`
+	Verification      []VerificationGate       `json:"verification"`
+	UpdatedAt         time.Time                `json:"updatedAt"`
+}
+
+// AgentCapabilityPackage binds a role to one capability package version.
+// Version is required: the pin is exact, never "latest".
+type AgentCapabilityPackage struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+}
+
+// ValidateAgentCapabilityPackage checks the shape of a role binding. The
+// package and version existence is checked by the catalog writer.
+func ValidateAgentCapabilityPackage(ref *AgentCapabilityPackage) error {
+	if ref == nil {
+		return nil
+	}
+	if err := ValidateResourceID(strings.TrimSpace(ref.ID)); err != nil {
+		return fmt.Errorf("能力包: %w", err)
+	}
+	if ref.Version < 1 {
+		return errors.New("能力包版本必须为正整数")
+	}
+	return nil
 }
 
 // AgentHook is a role-scoped lifecycle script. The runtime compiles the common
