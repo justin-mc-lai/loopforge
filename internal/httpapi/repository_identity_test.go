@@ -115,6 +115,27 @@ func TestRepositorySaveRejectsConflictingRepoURLsWithoutStoring(t *testing.T) {
 	}
 }
 
+func TestRepositoryRunContextDerivesGitHubProjectWithoutChangingTransport(t *testing.T) {
+	github := repositoryRunContext(domain.Repository{
+		ID: "ssh-repo", Provider: domain.RepositoryProviderSSH,
+		CloneURL: "git@github.com:owner/repo.git", DefaultBranch: "main",
+	})
+	if github.Provider != domain.RepositoryProviderSSH || github.CloneURL != "git@github.com:owner/repo.git" {
+		t.Fatalf("transport changed: %+v", github)
+	}
+	if github.GongfengProjectID != "github:owner/repo" {
+		t.Fatalf("GitHub SSH run key = %q", github.GongfengProjectID)
+	}
+	for _, repository := range []domain.Repository{
+		{Provider: domain.RepositoryProviderSSH, CloneURL: "git@codeup.aliyun.com:group/repo.git"},
+		{Provider: domain.RepositoryProviderSSH, CloneURL: "git@gitlab.com:group/repo.git"},
+	} {
+		if got := repositoryRunContext(repository); got.GongfengProjectID != "" {
+			t.Fatalf("%+v got a tracker key %q, want manual", repository, got.GongfengProjectID)
+		}
+	}
+}
+
 func TestRepositoryIdentityPreviewReadsServerCapabilityState(t *testing.T) {
 	f := cvBNewHTTPFixture(t)
 	preview := func(input map[string]any) domain.RepositoryIdentity {
