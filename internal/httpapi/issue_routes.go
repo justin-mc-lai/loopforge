@@ -24,7 +24,11 @@ func (h issuesHandlers) issueDetail(c *gin.Context, issue domain.Issue) {
 		respond(c, err)
 		return
 	}
-	c.JSON(200, map[string]any{"issue": views[0], "comments": h.repo.Comments(issue.ID), "images": images})
+	response := map[string]any{"issue": views[0], "comments": h.repo.Comments(issue.ID), "images": images}
+	if link, ok := h.repo.IssueSourceLink(issue.ID); ok {
+		response["sourceLink"] = link
+	}
+	c.JSON(200, response)
 }
 
 func (h issuesHandlers) addIssueComment(c *gin.Context, issue domain.Issue) {

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"strings"
+
 	"agentflow/internal/domain"
 	"agentflow/internal/repo"
 
@@ -44,4 +46,21 @@ func (h issuesHandlers) writeIssueView(c *gin.Context, status int, issue domain.
 		return
 	}
 	c.JSON(status, views[0])
+}
+
+// issueViewsWithoutSourceSnapshots keeps the default issue list lean. The full
+// source snapshot stays available on the detail endpoint and on the list when
+// the caller passes includeSourceSnapshot=1.
+func issueViewsWithoutSourceSnapshots(views []issueDeletionView) {
+	for i := range views {
+		views[i].SourceSnapshot = nil
+	}
+}
+
+func issueListIncludesSourceSnapshot(c *gin.Context) bool {
+	switch strings.ToLower(strings.TrimSpace(c.Query("includeSourceSnapshot"))) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
 }

@@ -174,6 +174,9 @@ func (h issuesHandlers) issues(c *gin.Context) {
 				respond(c, err)
 				return
 			}
+			if !issueListIncludesSourceSnapshot(c) {
+				issueViewsWithoutSourceSnapshots(views)
+			}
 			c.JSON(200, views)
 			return
 		}
@@ -213,6 +216,9 @@ func (h issuesHandlers) issues(c *gin.Context) {
 			respond(c, err)
 			return
 		}
+		if !issueListIncludesSourceSnapshot(c) {
+			issueViewsWithoutSourceSnapshots(views)
+		}
 		c.JSON(200, issueListPage{Items: views, Total: total, Offset: offset, Limit: limit, HasMore: end < total})
 		return
 	}
@@ -228,6 +234,12 @@ func (h issuesHandlers) issues(c *gin.Context) {
 		v := req.Issue
 		branchesProvided := v.RepositoryBranches != nil
 		existing, found := h.repo.Issue(v.ID)
+		// Source snapshots are connector-owned. A client edit preserves the
+		// stored snapshot and can never forge source data.
+		v.SourceSnapshot = nil
+		if found {
+			v.SourceSnapshot = existing.SourceSnapshot
+		}
 		// Only a conversation workspace records which conversation created a
 		// requirement, and deleting that conversation may delete the
 		// requirement with it, so a client cannot set or move it.
