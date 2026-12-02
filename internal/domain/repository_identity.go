@@ -117,6 +117,14 @@ func ResolveRepositoryIdentity(r Repository, opts RepositoryIdentityOptions) Rep
 			}
 			references = append(references, ref)
 			legacyGitHub = true
+		} else if strings.EqualFold(strings.TrimSpace(r.Provider), "github") {
+			// Rows saved before the github: prefix stored the bare owner/repo.
+			if path, ok := normalizeRepositoryPath(legacy); ok && !strings.Contains(legacy, "://") {
+				references = append(references, repositoryReference{host: "github.com", path: path, scheme: "https"})
+				legacyGitHub = true
+			} else {
+				legacyOther = true
+			}
 		} else {
 			legacyOther = true
 		}

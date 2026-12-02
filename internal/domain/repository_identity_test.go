@@ -114,6 +114,11 @@ func TestRepositoryIdentityAddressMatrix(t *testing.T) {
 			provider:   HostingProviderGitHub, host: "github.com", path: "owner/repo", web: "https://github.com/owner/repo",
 		},
 		{
+			name:       "legacy github bare project id matches clone",
+			repository: Repository{Provider: "github", GongfengProjectID: "owner/repo", CloneURL: "https://github.com/owner/repo.git"},
+			provider:   HostingProviderGitHub, host: "github.com", path: "owner/repo", web: "https://github.com/owner/repo",
+		},
+		{
 			name:       "unknown generic host stays manual",
 			repository: Repository{Provider: "https", CloneURL: "https://git.example.org/team/repo.git"},
 			provider:   "", host: "git.example.org", path: "team/repo", web: "https://git.example.org/team/repo",

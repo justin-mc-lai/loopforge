@@ -55,7 +55,7 @@ func (h *catalogHandlers) repositories(c *gin.Context) {
 			}
 			repos = visible
 		}
-		c.JSON(200, domain.PublicRepositories(repos))
+		c.JSON(200, publicRepositoryViews(h.repo, repos))
 		return
 	}
 	if c.Request.Method == http.MethodDelete {
@@ -331,7 +331,7 @@ func (h *catalogHandlers) saveRepository(c *gin.Context, v domain.Repository) {
 		return
 	}
 	stored, _ := h.repo.Repository(v.ID)
-	c.JSON(200, domain.PublicRepository(stored))
+	c.JSON(200, publicRepositoryView(h.repo, stored))
 }
 
 func (h *catalogHandlers) repository(c *gin.Context) {
@@ -343,7 +343,7 @@ func (h *catalogHandlers) repository(c *gin.Context) {
 	if !h.requireProjectReader(c, repository.ProjectID) {
 		return
 	}
-	c.JSON(http.StatusOK, domain.PublicRepository(repository))
+	c.JSON(http.StatusOK, publicRepositoryView(h.repo, repository))
 }
 
 func (h *catalogHandlers) agents(c *gin.Context) {

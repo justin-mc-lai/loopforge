@@ -1,0 +1,162 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"agentflow/internal/domain"
+)
+
+func saveRepositoryView(t *testing.T, f cvBHTTPFixture, input map[string]any) domain.RepositoryView {
+	t.Helper()
+	rec := cvBRequest(t, f, http.MethodPost, "/api/repositories", input, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save repository = %d: %s", rec.Code, rec.Body.String())
+	}
+	var view domain.RepositoryView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode repository: %v: %s", err, rec.Body.String())
+	}
+	return view
+}
+
+func TestRepositorySaveKeepsSSHCloneAndReportsHostingCapabilities(t *testing.T) {
+	f := cvBNewHTTPFixture(t)
+
+	githubSSH := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "git@github.com:Example/Repo.git",
+	})
+	if githubSSH.Provider != domain.RepositoryProviderSSH || githubSSH.CloneURL != "git@github.com:Example/Repo.git" || githubSSH.GongfengProjectID != "" {
+		t.Fatalf("GitHub SSH row = provider %q clone %q project %q", githubSSH.Provider, githubSSH.CloneURL, githubSSH.GongfengProjectID)
+	}
+	if githubSSH.Identity.Provider != domain.HostingProviderGitHub || githubSSH.Identity.Host != "github.com" || githubSSH.Identity.Path != "Example/Repo" {
+		t.Fatalf("GitHub SSH identity = %+v", githubSSH.Identity)
+	}
+	if githubSSH.Identity.IssueSync.State != domain.CapabilityNeedsCredentials || githubSSH.Identity.PullRequests.State != domain.CapabilityNeedsCredentials {
+		t.Fatalf("SSH key must not stand in for the GitHub API token: %+v", githubSSH.Identity)
+	}
+
+	// The credential is the project owner's GitHub API credential, independent
+	// of the SSH key used for clone and push.
+	if err := f.s.SaveGitHTTPCredential(f.user.ID, "", domain.GitHTTPCredentialSecret{
+		GitHTTPCredential: domain.GitHTTPCredential{Name: "GitHub", Host: "github.com", Platform: domain.GitPlatformGitHub},
+		Token:             "ghp_test_only",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := cvBRequest(t, f, http.MethodGet, "/api/repositories/"+githubSSH.ID, nil, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("read repository = %d: %s", rec.Code, rec.Body.String())
+	}
+	var reread domain.RepositoryView
+	if err := json.Unmarshal(rec.Body.Bytes(), &reread); err != nil {
+		t.Fatal(err)
+	}
+	if reread.CloneURL != "git@github.com:Example/Repo.git" || reread.Provider != domain.RepositoryProviderSSH {
+		t.Fatalf("the clone URL or transport changed on read: %+v", reread.Repository)
+	}
+	if reread.Identity.IssueSync.State != domain.CapabilityAvailable || reread.Identity.PullRequests.State != domain.CapabilityAvailable {
+		t.Fatalf("configured GitHub API capability = %+v", reread.Identity)
+	}
+
+	githubHTTPS := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "https://github.com/Example/Repo",
+	})
+	if githubHTTPS.Provider != "github" || githubHTTPS.CloneURL != "https://github.com/Example/Repo.git" {
+		t.Fatalf("GitHub HTTPS row = provider %q clone %q", githubHTTPS.Provider, githubHTTPS.CloneURL)
+	}
+	if githubHTTPS.Identity.Provider != domain.HostingProviderGitHub || githubHTTPS.Identity.IssueSync.State != domain.CapabilityAvailable {
+		t.Fatalf("GitHub HTTPS identity = %+v", githubHTTPS.Identity)
+	}
+
+	codeup := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "git@codeup.aliyun.com:group/repo.git",
+	})
+	if codeup.Provider != domain.RepositoryProviderSSH || codeup.CloneURL != "git@codeup.aliyun.com:group/repo.git" || codeup.GongfengProjectID != "" {
+		t.Fatalf("Codeup SSH row = provider %q clone %q project %q", codeup.Provider, codeup.CloneURL, codeup.GongfengProjectID)
+	}
+	if codeup.Identity.Provider != domain.HostingProviderCodeup || codeup.Identity.IssueSync.State != domain.CapabilityNeedsBinding || codeup.Identity.IssueSync.Connector != "yunxiao" {
+		t.Fatalf("Codeup capability = %+v", codeup.Identity)
+	}
+	if codeup.Identity.PullRequests.State != domain.CapabilityUnsupported {
+		t.Fatalf("Codeup PR capability must stay manual: %+v", codeup.Identity.PullRequests)
+	}
+
+	unknown := saveRepositoryView(t, f, map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "git@gitlab.com:group/repo.git",
+	})
+	if unknown.Provider != domain.RepositoryProviderSSH || unknown.CloneURL != "git@gitlab.com:group/repo.git" {
+		t.Fatalf("unknown SSH row = provider %q clone %q", unknown.Provider, unknown.CloneURL)
+	}
+	if unknown.Identity.Provider != "" || unknown.Identity.Host != "gitlab.com" || unknown.Identity.IssueSync.State != domain.CapabilityUnsupported {
+		t.Fatalf("unknown SSH identity = %+v", unknown.Identity)
+	}
+}
+
+func TestRepositorySaveRejectsConflictingRepoURLsWithoutStoring(t *testing.T) {
+	f := cvBNewHTTPFixture(t)
+	before := len(f.s.Repositories())
+	rec := cvBRequest(t, f, http.MethodPost, "/api/repositories", map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "git@github.com:owner/repo.git",
+		"url":       "git@github.com:owner/other.git",
+	}, true)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "repoUrl 与 url") {
+		t.Fatalf("conflicting URLs = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := len(f.s.Repositories()); got != before {
+		t.Fatalf("conflicting save stored a repository: %d -> %d", before, got)
+	}
+}
+
+func TestRepositoryIdentityPreviewReadsServerCapabilityState(t *testing.T) {
+	f := cvBNewHTTPFixture(t)
+	preview := func(input map[string]any) domain.RepositoryIdentity {
+		t.Helper()
+		rec := cvBRequest(t, f, http.MethodPost, "/api/repositories/identity", input, true)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preview = %d: %s", rec.Code, rec.Body.String())
+		}
+		var identity domain.RepositoryIdentity
+		if err := json.Unmarshal(rec.Body.Bytes(), &identity); err != nil {
+			t.Fatalf("decode identity: %v", err)
+		}
+		return identity
+	}
+
+	github := preview(map[string]any{"projectId": "platform", "repoUrl": "git@github.com:owner/repo.git"})
+	if github.Provider != domain.HostingProviderGitHub || github.IssueSync.State != domain.CapabilityNeedsCredentials {
+		t.Fatalf("GitHub preview = %+v", github)
+	}
+	uppercase := preview(map[string]any{"projectId": "platform", "repoUrl": "ssh://git@GITHUB.COM:22/Owner/Repo.git"})
+	if uppercase.Provider != domain.HostingProviderGitHub || uppercase.Host != "github.com" || uppercase.Path != "Owner/Repo" {
+		t.Fatalf("uppercase/port preview = %+v", uppercase)
+	}
+	nonDefaultPort := preview(map[string]any{"projectId": "platform", "repoUrl": "ssh://git@github.com:2222/owner/repo.git"})
+	if nonDefaultPort.Provider != "" || nonDefaultPort.IssueSync.State != domain.CapabilityUnsupported {
+		t.Fatalf("non-default port must stay manual: %+v", nonDefaultPort)
+	}
+	codeup := preview(map[string]any{"projectId": "platform", "repoUrl": "https://codeup.aliyun.com/group/repo.git"})
+	if codeup.Provider != domain.HostingProviderCodeup || codeup.IssueSync.State != domain.CapabilityNeedsBinding {
+		t.Fatalf("Codeup preview = %+v", codeup)
+	}
+	lookalike := preview(map[string]any{"projectId": "platform", "repoUrl": "git@github.com.attacker.invalid:owner/repo.git"})
+	if lookalike.Provider != "" {
+		t.Fatalf("lookalike host auto-matched: %+v", lookalike)
+	}
+	conflict := preview(map[string]any{
+		"projectId": "platform",
+		"repoUrl":   "git@github.com:owner/repo.git",
+		"cloneUrl":  "git@github.com:owner/repo.git",
+		"webUrl":    "https://github.com/owner/other",
+	})
+	if conflict.Provider != "" || conflict.IssueSync.State != domain.CapabilityUnsupported {
+		t.Fatalf("conflicting sources = %+v", conflict)
+	}
+}
