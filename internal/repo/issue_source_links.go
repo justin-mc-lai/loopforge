@@ -57,9 +57,6 @@ func (r *IssuesRepo) PutIssueSourceLink(link domain.IssueSourceLink) error {
 	if !link.IssueSourceKey.Valid() {
 		return errors.New("issue source link: provider, workItemType and externalId are required")
 	}
-	if _, ok := r.Issue(link.IssueID); !ok {
-		return ErrIssueNotFound
-	}
 	now := time.Now().UTC()
 	if link.CreatedAt.IsZero() {
 		link.CreatedAt = now
@@ -74,6 +71,13 @@ func (r *IssuesRepo) PutIssueSourceLink(link domain.IssueSourceLink) error {
 
 func (r *IssuesRepo) putIssueSourceLinkTx(tx *gorm.DB, link domain.IssueSourceLink) error {
 	link.IssueSourceKey = link.IssueSourceKey.Normalized()
+	var issueCount int64
+	if err := tx.Model(&issueRow{}).Where("id = ?", link.IssueID).Count(&issueCount).Error; err != nil {
+		return err
+	}
+	if issueCount == 0 {
+		return ErrIssueNotFound
+	}
 	var owner issueSourceLinkRow
 	err := tx.Where(
 		"provider = ? AND organization = ? AND space = ? AND work_item_type = ? AND external_id = ?",
