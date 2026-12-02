@@ -152,7 +152,12 @@ func (h issuesHandlers) issues(c *gin.Context) {
 	r := c.Request
 	if r.Method == http.MethodGet {
 		h.tasks.syncTasks()
-		items := filterIssues(h.repo.Issues(), issueListQuery{
+		includeSnapshot := issueListIncludesSourceSnapshot(c)
+		loaded := h.repo.Issues()
+		if includeSnapshot {
+			loaded = h.repo.IssuesWithSourceSnapshots()
+		}
+		items := filterIssues(loaded, issueListQuery{
 			ProjectID: strings.TrimSpace(c.Query("projectId")),
 			Status:    strings.TrimSpace(c.Query("status")),
 			Source:    strings.TrimSpace(c.Query("source")),
@@ -174,7 +179,7 @@ func (h issuesHandlers) issues(c *gin.Context) {
 				respond(c, err)
 				return
 			}
-			if !issueListIncludesSourceSnapshot(c) {
+			if !includeSnapshot {
 				issueViewsWithoutSourceSnapshots(views)
 			}
 			c.JSON(200, views)
@@ -216,7 +221,7 @@ func (h issuesHandlers) issues(c *gin.Context) {
 			respond(c, err)
 			return
 		}
-		if !issueListIncludesSourceSnapshot(c) {
+		if !includeSnapshot {
 			issueViewsWithoutSourceSnapshots(views)
 		}
 		c.JSON(200, issueListPage{Items: views, Total: total, Offset: offset, Limit: limit, HasMore: end < total})

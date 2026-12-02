@@ -80,11 +80,12 @@ yunxiao  / org-100     / space-200    / bug   / abc-def
 
 ## 存储与同步
 
-- 表：`issue_source_links`，主键 `issue_id`，唯一键 `(provider, organization, space, work_item_type, external_id)`。
-- 脚本：`migrations/050_issue_source_links.sql`；`repo.Open()` 的增量 AutoMigrate 也会补建同一张表，代码不写启动迁移或 seed。
-- 归属：`IssuesRepo` 拥有链接；`Store` 不新增领域方法。
-- 读：`IssueSourceLink(issueID)`、`IssueBySourceKey(key)`。
-- 写：`PutSyncedIssue` 在同一事务里写 issue 和 link；`PutIssueSourceLink` 供 P04 显式回填。
+- 链接表：`issue_source_links`，主键 `issue_id`，唯一键 `(provider, organization, space, work_item_type, external_id)`。
+- 快照表：`issue_source_snapshots`，主键 `issue_id`，`payload` 存完整快照 JSON。`issues.payload` 不再携带快照，列表读取保持旧成本；详情读取再附加。
+- 脚本：`migrations/050_issue_source_links.sql`；`repo.Open()` 的增量 AutoMigrate 也会补建同样两张表，代码不写启动迁移或 seed。
+- 归属：`IssuesRepo` 拥有链接与快照；`Store` 不新增领域方法。
+- 读：`IssueSourceLink(issueID)`、`IssueBySourceKey(key)`、`SourceSnapshot(issueID)`、`IssuesWithSourceSnapshots()`。
+- 写：`PutSyncedIssue` 在同一事务里写 issue、快照和 link；`PutIssueSourceLink` 供 P04 显式回填。
 - 同步保护（`PutSyncedIssue`）：
   - 本地 `Status`、`CloseSource`、`AutomationState`、`AssigneeType/ID/UserID`、`Clarification` 不被覆盖。
   - 传入 `SourceSnapshot == nil` 时保留已存快照和本地描述；有已存快照时，只有来源哈希变化才允许替换描述。

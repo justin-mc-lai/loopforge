@@ -346,6 +346,16 @@ type issueSourceLinkRow struct {
 
 func (issueSourceLinkRow) TableName() string { return "issue_source_links" }
 
+// issueSourceSnapshotRow keeps the connector-owned snapshot out of the issue
+// payload so list reads stay lean. Detail reads attach it from this table.
+type issueSourceSnapshotRow struct {
+	IssueID string     `gorm:"column:issue_id;primaryKey;size:64"`
+	Payload []byte     `gorm:"column:payload;type:json"`
+	Updated *time.Time `gorm:"column:updated_at"`
+}
+
+func (issueSourceSnapshotRow) TableName() string { return "issue_source_snapshots" }
+
 type taskRow struct {
 	ID      string     `gorm:"column:id;primaryKey;size:64"`
 	IssueID string     `gorm:"column:issue_id;index:idx_tasks_issue;size:64"`
@@ -908,7 +918,7 @@ func allModels() []any {
 		agentRow{}, ruleRow{}, skillRow{}, skillFileRow{}, mcpServerRow{}, mcpFileRow{}, executorRow{},
 		sandboxRow{},
 		workflowRow{}, syncConfigRow{}, scheduleJobRow{}, scheduleJobExecutionRow{}, scheduleJobExecutionStatRow{}, sharedScheduleVersionRow{},
-		issueRow{}, issueCommentRow{}, issueImageRow{}, issueSourceLinkRow{}, taskRow{},
+		issueRow{}, issueCommentRow{}, issueImageRow{}, issueSourceLinkRow{}, issueSourceSnapshotRow{}, taskRow{},
 		runAdmissionLockRow{}, runRow{}, runNodeRow{}, runEventRow{}, runTelemetryRow{}, runLogRow{}, runArtifactRow{}, runArtifactBlobRow{}, runArtifactBlobChunk{}, runEvalRow{},
 		runPreviewRow{}, previewSessionRow{}, previewBlobRow{}, WorkspaceCheckpoint{}, workspaceCheckpointChunk{},
 		mrDeliveryStateRow{}, definitionRevisionRow{},

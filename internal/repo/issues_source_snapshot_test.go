@@ -348,6 +348,55 @@ func TestDeleteIssueRemovesSourceLink(t *testing.T) {
 	}
 }
 
+func TestIssueSnapshotIsStoredOutsideTheListPayload(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	snapshot := repoSourceSnapshot("github", "org-a", "repo-a", "5001", "List title")
+	issue := domain.Issue{
+		ID: "iss-list-lite", ProjectID: "platform", Number: 9, Title: "List title", Description: "list body",
+		Status: "todo", AssigneeUserID: 7, Source: "github",
+		ExternalRef:    &domain.ExternalRef{Source: "github", ExternalID: "5001", ExternalState: "open"},
+		SourceSnapshot: &snapshot,
+	}
+	if err := s.PutSyncedIssue(issue); err != nil {
+		t.Fatal(err)
+	}
+
+	detail, ok := s.Issue(issue.ID)
+	if !ok || detail.SourceSnapshot == nil {
+		t.Fatal("Issue() must attach the stored snapshot")
+	}
+	lite, ok := findIssue(s.Issues(), issue.ID)
+	if !ok {
+		t.Fatal("Issues() lost the issue")
+	}
+	if lite.SourceSnapshot != nil {
+		t.Fatalf("Issues() decoded the snapshot: %+v", lite.SourceSnapshot)
+	}
+	if lite.Title != "List title" || lite.Description != "list body" || lite.AssigneeUserID != 7 ||
+		lite.Number != 9 || lite.ExternalRef == nil || lite.ExternalRef.ExternalID != "5001" ||
+		lite.UpdatedAt.IsZero() {
+		t.Fatalf("Issues() lost fields: %+v", lite)
+	}
+	full, ok := findIssue(s.IssuesWithSourceSnapshots(), issue.ID)
+	if !ok || full.SourceSnapshot == nil || full.SourceSnapshot.Title != "List title" {
+		t.Fatalf("IssuesWithSourceSnapshots() did not attach the snapshot: %+v", full.SourceSnapshot)
+	}
+}
+
+func findIssue(issues []domain.Issue, id string) (domain.Issue, bool) {
+	for _, issue := range issues {
+		if issue.ID == id {
+			return issue, true
+		}
+	}
+	return domain.Issue{}, false
+}
+
 func TestPutIssueSourceLinkRejectsInvalidAndPreservesCreatedAt(t *testing.T) {
 	s, err := OpenTest()
 	if err != nil {

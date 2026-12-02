@@ -92,6 +92,22 @@ func (r *IssuesRepo) Issues() []domain.Issue {
 	if err := r.DB.Find(&rows).Error; err != nil {
 		return []domain.Issue{}
 	}
+	return issuesFromRows(rows)
+}
+
+// IssuesWithSourceSnapshots is the opt-in bulk read for callers that need the
+// full snapshot on every row. It costs one extra query and one decode per
+// issue with a snapshot; the default list path never pays that.
+func (r *IssuesRepo) IssuesWithSourceSnapshots() []domain.Issue {
+	out := r.Issues()
+	snapshots := r.sourceSnapshots()
+	for i := range out {
+		out[i].SourceSnapshot = snapshots[out[i].ID]
+	}
+	return out
+}
+
+func issuesFromRows(rows []issueRow) []domain.Issue {
 	out := make([]domain.Issue, 0, len(rows))
 	for _, row := range rows {
 		var issue domain.Issue
@@ -131,6 +147,9 @@ func (r *IssuesRepo) Issue(id string) (domain.Issue, bool) {
 		issue.AssigneeUserID = *row.AssigneeUserID
 	} else {
 		issue.AssigneeUserID = 0
+	}
+	if snapshot, ok := r.SourceSnapshot(issue.ID); ok {
+		issue.SourceSnapshot = snapshot
 	}
 	return issue, true
 }
@@ -235,14 +254,22 @@ func (r *IssuesRepo) saveIssueLocked(v domain.Issue, fromSync, existingOnly bool
 		return err
 	}
 	if existingOnly {
-		result := r.DB.Model(&issueRow{}).Where("id = ?", v.ID).Updates(issueValues(v))
-		if result.Error == nil && result.RowsAffected == 0 {
-			return ErrIssueNotFound
-		}
-		return result.Error
+		return r.DB.Transaction(func(tx *gorm.DB) error {
+			result := tx.Model(&issueRow{}).Where("id = ?", v.ID).Updates(issueValues(v))
+			if result.Error == nil && result.RowsAffected == 0 {
+				return ErrIssueNotFound
+			}
+			if result.Error != nil {
+				return result.Error
+			}
+			return r.putIssueSourceSnapshotTx(tx, v.ID, v.SourceSnapshot, false)
+		})
 	}
 	return r.DB.Transaction(func(tx *gorm.DB) error {
 		if err := upsert(tx, "issues", issueValues(v)); err != nil {
+			return err
+		}
+		if err := r.putIssueSourceSnapshotTx(tx, v.ID, v.SourceSnapshot, fromSync); err != nil {
 			return err
 		}
 		if !fromSync || v.SourceSnapshot == nil {
@@ -423,6 +450,8 @@ func (r *IssuesRepo) writeIssue(v domain.Issue) error {
 }
 
 func issueValues(v domain.Issue) map[string]any {
+	stored := v
+	stored.SourceSnapshot = nil
 	ext := ""
 	if v.ExternalRef != nil {
 		ext = v.ExternalRef.ExternalID
@@ -434,7 +463,7 @@ func issueValues(v domain.Issue) map[string]any {
 	return map[string]any{
 		"id": v.ID, "project_id": v.ProjectID, "number": v.Number, "title": v.Title,
 		"status": v.Status, "kind": v.Kind, "source": v.Source, "workflow_id": v.WorkflowID,
-		"assignee_user_id": assignee, "external_id": ext, "payload": mustJSON(v),
+		"assignee_user_id": assignee, "external_id": ext, "payload": mustJSON(stored),
 		"created_at": timePtr(v.CreatedAt), "updated_at": timePtr(v.UpdatedAt),
 	}
 }

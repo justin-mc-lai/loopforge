@@ -93,6 +93,9 @@ func (r *IssuesRepo) DeleteIssueAfterRunCleanup(id string, mode IssueDeletionMod
 		if err := tx.Where("issue_id = ?", id).Delete(&issueSourceLinkRow{}).Error; err != nil {
 			return err
 		}
+		if err := tx.Where("issue_id = ?", id).Delete(&issueSourceSnapshotRow{}).Error; err != nil {
+			return err
+		}
 		return tx.Where("id = ?", id).Delete(&issueRow{}).Error
 	})
 }
