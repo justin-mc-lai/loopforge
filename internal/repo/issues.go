@@ -95,14 +95,31 @@ func (r *IssuesRepo) Issues() []domain.Issue {
 	return issuesFromRows(rows)
 }
 
-// IssuesWithSourceSnapshots is the opt-in bulk read for callers that need the
-// full snapshot on every row. It costs one extra query and one decode per
-// issue with a snapshot; the default list path never pays that.
-func (r *IssuesRepo) IssuesWithSourceSnapshots() []domain.Issue {
+// IssuesWithSourceSnapshotsStrict is the bulk read that reports a decode
+// failure instead of silently returning a row without its snapshot.
+func (r *IssuesRepo) IssuesWithSourceSnapshotsStrict() ([]domain.Issue, error) {
 	out := r.Issues()
-	snapshots := r.sourceSnapshots()
+	ids := make([]string, 0, len(out))
+	for i := range out {
+		ids = append(ids, out[i].ID)
+	}
+	snapshots, err := r.SourceSnapshotsFor(ids)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
 		out[i].SourceSnapshot = snapshots[out[i].ID]
+	}
+	return out, nil
+}
+
+// IssuesWithSourceSnapshots is the legacy bulk helper. Prefer
+// IssuesWithSourceSnapshotsStrict or SourceSnapshotsFor on a read path: this
+// form falls back to the lean list when a snapshot cannot be decoded.
+func (r *IssuesRepo) IssuesWithSourceSnapshots() []domain.Issue {
+	out, err := r.IssuesWithSourceSnapshotsStrict()
+	if err != nil {
+		return r.Issues()
 	}
 	return out
 }
@@ -154,12 +171,11 @@ func (r *IssuesRepo) Issue(id string) (domain.Issue, bool) {
 	return issue, true
 }
 
-// preserveIssueDeliveryFields keeps delivery lock metadata when Gongfeng/TAPD sync
-// writes an issue snapshot that omitted those fields (race with MR reconcile).
+// preserveIssueDeliveryFields keeps local delivery metadata when a tracker
+// sync writes an issue snapshot that omitted those fields (race with MR
+// reconcile). Each field is preserved independently: an MR can be recorded
+// before DeliveryState becomes merged, and that record is still local.
 func preserveIssueDeliveryFields(v *domain.Issue, old domain.Issue) {
-	if strings.TrimSpace(old.DeliveryState) == "" {
-		return
-	}
 	if strings.TrimSpace(v.DeliveryState) == "" {
 		v.DeliveryState = old.DeliveryState
 	}
@@ -169,11 +185,48 @@ func preserveIssueDeliveryFields(v *domain.Issue, old domain.Issue) {
 	if strings.TrimSpace(v.DeliveryMRState) == "" {
 		v.DeliveryMRState = old.DeliveryMRState
 	}
-	if len(v.DeliveryMRs) == 0 && domain.SameGongfengMR(v.DeliveryMRURL, old.DeliveryMRURL) {
+	if len(v.DeliveryMRs) == 0 && (strings.TrimSpace(v.DeliveryMRURL) == "" || domain.SameGongfengMR(v.DeliveryMRURL, old.DeliveryMRURL)) {
 		v.DeliveryMRs = old.DeliveryMRs
 	}
 	if v.DeliveryUpdatedAt.IsZero() {
 		v.DeliveryUpdatedAt = old.DeliveryUpdatedAt
+	}
+}
+
+// preserveLocalSyncFields keeps platform-owned choices when a tracker sync
+// writes an issue the connector does not own. Repository selection, LOOP and
+// playbook bindings, classification, priority and the tracker reference are
+// local state; a sync that omits one must not wipe it.
+func preserveLocalSyncFields(v *domain.Issue, old domain.Issue) {
+	if strings.TrimSpace(v.RepositoryID) == "" {
+		v.RepositoryID = old.RepositoryID
+	}
+	if len(v.RepositoryIDs) == 0 {
+		v.RepositoryIDs = old.RepositoryIDs
+	}
+	if len(v.RepositoryBranches) == 0 {
+		v.RepositoryBranches = old.RepositoryBranches
+	}
+	if strings.TrimSpace(v.BaseBranch) == "" {
+		v.BaseBranch = old.BaseBranch
+	}
+	if strings.TrimSpace(v.WorkflowID) == "" {
+		v.WorkflowID = old.WorkflowID
+	}
+	if strings.TrimSpace(v.PlaybookID) == "" {
+		v.PlaybookID = old.PlaybookID
+	}
+	if len(v.SOPBindings) == 0 {
+		v.SOPBindings = old.SOPBindings
+	}
+	if strings.TrimSpace(v.Kind) == "" {
+		v.Kind = old.Kind
+	}
+	if strings.TrimSpace(v.Priority) == "" {
+		v.Priority = old.Priority
+	}
+	if v.ExternalRef == nil || *v.ExternalRef == (domain.ExternalRef{}) {
+		v.ExternalRef = old.ExternalRef
 	}
 }
 
@@ -329,6 +382,7 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 			v.AssigneeID = old.AssigneeID
 			v.AssigneeUserID = old.AssigneeUserID
 			v.Clarification = old.Clarification
+			preserveLocalSyncFields(&v, old)
 			incomingSnapshot := v.SourceSnapshot
 			if incomingSnapshot == nil {
 				// A sync without a snapshot must not erase the stored one, and
@@ -344,9 +398,14 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 					return v, err
 				}
 				v.SourceSnapshot = &snapshot
-				// Same source body hash means the source did not change, so any
-				// difference in Description is a local edit and wins.
-				if old.SourceSnapshot != nil && incomingSnapshot.Description.ContentHash == old.SourceSnapshot.Description.ContentHash {
+				if old.SourceSnapshot != nil && !sourceDescriptionWasRead(snapshot) {
+					// absent, unavailable and unsupported are not "the source
+					// is empty"; they mean this sync could not read the body.
+					// The local working copy must survive a failed detail read.
+					v.Description = old.Description
+				} else if old.SourceSnapshot != nil && snapshot.Description.ContentHash == old.SourceSnapshot.Description.ContentHash {
+					// Same source body hash means the source did not change, so
+					// any difference in Description is a local edit and wins.
 					v.Description = old.Description
 				}
 			}
@@ -356,9 +415,25 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 				return v, err
 			}
 			v.SourceSnapshot = &snapshot
+		} else {
+			// An ordinary write that carries no snapshot (for example a
+			// delivery reconciler reading the lean Issues() projection) must
+			// not erase connector data. Clearing is explicit:
+			// IssuesRepo.ClearIssueSource.
+			v.SourceSnapshot = old.SourceSnapshot
 		}
 	} else {
 		v.CreatedAt = now
+		if v.SourceSnapshot != nil {
+			// A first import is still a contract boundary: normalize the
+			// identity and platform times, and reject an invalid snapshot
+			// before any row is written.
+			snapshot, err := prepareSourceSnapshot(*v.SourceSnapshot, nil, now)
+			if err != nil {
+				return v, err
+			}
+			v.SourceSnapshot = &snapshot
+		}
 		if v.Number == 0 {
 			v.Number = 1
 			var maxNumber sql.NullInt64
@@ -426,10 +501,10 @@ func (r *IssuesRepo) prepareIssueForSave(v domain.Issue, fromSync, existingOnly 
 // platform-owned intake time, and enforces the coverage contract before the
 // snapshot reaches storage.
 func prepareSourceSnapshot(snapshot domain.IssueSourceSnapshot, old *domain.IssueSourceSnapshot, now time.Time) (domain.IssueSourceSnapshot, error) {
-	snapshot.Provider = strings.TrimSpace(snapshot.Provider)
-	snapshot.Organization = strings.TrimSpace(snapshot.Organization)
-	snapshot.Space = strings.TrimSpace(snapshot.Space)
-	snapshot.WorkItemType = strings.TrimSpace(snapshot.WorkItemType)
+	snapshot.Provider = strings.ToLower(strings.TrimSpace(snapshot.Provider))
+	snapshot.Organization = strings.ToLower(strings.TrimSpace(snapshot.Organization))
+	snapshot.Space = strings.ToLower(strings.TrimSpace(snapshot.Space))
+	snapshot.WorkItemType = strings.ToLower(strings.TrimSpace(snapshot.WorkItemType))
 	snapshot.ExternalID = strings.TrimSpace(snapshot.ExternalID)
 	if old != nil && !old.IntakeAt.IsZero() {
 		snapshot.IntakeAt = old.IntakeAt
@@ -443,6 +518,18 @@ func prepareSourceSnapshot(snapshot domain.IssueSourceSnapshot, old *domain.Issu
 		return snapshot, err
 	}
 	return snapshot, nil
+}
+
+// sourceDescriptionWasRead reports whether this sync actually read the source
+// body. empty means the source returned an empty body; it is still a read, so
+// its hash may replace the local working copy. absent, unavailable and
+// unsupported mean the body is unknown and must not overwrite local text.
+func sourceDescriptionWasRead(snapshot domain.IssueSourceSnapshot) bool {
+	state, ok := snapshot.Coverage(domain.SourceFieldDescription)
+	if !ok {
+		return false
+	}
+	return state == domain.SourceCoveragePresent || state == domain.SourceCoverageEmpty
 }
 
 func (r *IssuesRepo) writeIssue(v domain.Issue) error {

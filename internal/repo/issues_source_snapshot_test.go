@@ -188,14 +188,33 @@ func TestPutSyncedIssueNilSnapshotKeepsStoredSnapshot(t *testing.T) {
 		t.Fatalf("explicit replacement did not update the snapshot: %+v", replaced.SourceSnapshot)
 	}
 
-	// An ordinary PutIssue with no snapshot is the explicit clear path.
+	// An ordinary PutIssue with no snapshot preserves the connector data; a
+	// reconciler reading the lean Issues() projection cannot erase it.
 	replaced.SourceSnapshot = nil
 	if err := s.PutIssue(replaced); err != nil {
 		t.Fatal(err)
 	}
+	kept, _ := s.Issue(issue.ID)
+	if kept.SourceSnapshot == nil {
+		t.Fatal("PutIssue without a snapshot erased the stored snapshot")
+	}
+	if _, ok := s.IssueSourceLink(issue.ID); !ok {
+		t.Fatal("PutIssue without a snapshot removed the stored link")
+	}
+
+	// Clearing is explicit and removes the snapshot and the link together.
+	if err := s.ClearIssueSource(issue.ID); err != nil {
+		t.Fatal(err)
+	}
 	cleared, _ := s.Issue(issue.ID)
 	if cleared.SourceSnapshot != nil {
-		t.Fatalf("PutIssue must be able to explicitly replace the snapshot with nil: %+v", cleared.SourceSnapshot)
+		t.Fatalf("ClearIssueSource left the snapshot: %+v", cleared.SourceSnapshot)
+	}
+	if _, ok := s.IssueSourceLink(issue.ID); ok {
+		t.Fatal("ClearIssueSource left the stable source link")
+	}
+	if err := s.ClearIssueSource("iss-missing"); !errors.Is(err, ErrIssueNotFound) {
+		t.Fatalf("ClearIssueSource on a missing issue = %v, want ErrIssueNotFound", err)
 	}
 }
 
@@ -382,9 +401,13 @@ func TestIssueSnapshotIsStoredOutsideTheListPayload(t *testing.T) {
 		lite.UpdatedAt.IsZero() {
 		t.Fatalf("Issues() lost fields: %+v", lite)
 	}
-	full, ok := findIssue(s.IssuesWithSourceSnapshots(), issue.ID)
+	all, err := s.IssuesWithSourceSnapshotsStrict()
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, ok := findIssue(all, issue.ID)
 	if !ok || full.SourceSnapshot == nil || full.SourceSnapshot.Title != "List title" {
-		t.Fatalf("IssuesWithSourceSnapshots() did not attach the snapshot: %+v", full.SourceSnapshot)
+		t.Fatalf("IssuesWithSourceSnapshotsStrict() did not attach the snapshot: %+v", full.SourceSnapshot)
 	}
 }
 

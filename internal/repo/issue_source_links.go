@@ -69,6 +69,33 @@ func (r *IssuesRepo) PutIssueSourceLink(link domain.IssueSourceLink) error {
 	})
 }
 
+// ClearIssueSource removes the connector-owned snapshot and the stable source
+// link for one issue in one transaction. It is the only clear path: PutIssue
+// and PutSyncedIssue preserve a stored snapshot when the incoming issue
+// carries none, so a reconciler reading the lean Issues() projection cannot
+// erase connector data. The issue row itself stays.
+func (r *IssuesRepo) ClearIssueSource(issueID string) error {
+	issueID = strings.TrimSpace(issueID)
+	if issueID == "" {
+		return errors.New("issue id is required")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		var count int64
+		if err := tx.Model(&issueRow{}).Where("id = ?", issueID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return ErrIssueNotFound
+		}
+		if err := tx.Where("issue_id = ?", issueID).Delete(&issueSourceSnapshotRow{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("issue_id = ?", issueID).Delete(&issueSourceLinkRow{}).Error
+	})
+}
+
 func (r *IssuesRepo) putIssueSourceLinkTx(tx *gorm.DB, link domain.IssueSourceLink) error {
 	link.IssueSourceKey = link.IssueSourceKey.Normalized()
 	var issueCount int64
@@ -98,7 +125,7 @@ func (r *IssuesRepo) putIssueSourceLinkTx(tx *gorm.DB, link domain.IssueSourceLi
 		if existing.Created != nil {
 			created = *existing.Created
 		}
-		return tx.Model(&issueSourceLinkRow{}).Where("issue_id = ?", link.IssueID).Updates(map[string]any{
+		updateErr := tx.Model(&issueSourceLinkRow{}).Where("issue_id = ?", link.IssueID).Updates(map[string]any{
 			"provider":       link.Provider,
 			"organization":   link.Organization,
 			"space":          link.Space,
@@ -107,6 +134,10 @@ func (r *IssuesRepo) putIssueSourceLinkTx(tx *gorm.DB, link domain.IssueSourceLi
 			"created_at":     timePtr(created),
 			"updated_at":     timePtr(link.UpdatedAt),
 		}).Error
+		if errors.Is(updateErr, gorm.ErrDuplicatedKey) {
+			return fmt.Errorf("%w: %s", ErrIssueSourceKeyConflict, sourceKeyLabel(link.IssueSourceKey))
+		}
+		return updateErr
 	case !errors.Is(err, gorm.ErrRecordNotFound):
 		return err
 	}
