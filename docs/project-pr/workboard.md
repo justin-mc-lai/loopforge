@@ -38,7 +38,7 @@
 
 ## 集成状态
 
-- base：本地 `main` 已含 PR08-PR16 的合并提交；PR01-PR07 栈式分支基于 `main`（含一个编译修复 commit `21ddd9b`）。
+- base：本地 `main` 已含 PR08-PR16 的合并提交；PR01-PR07 栈式分支基于 `integration/preset-delivery-base`（`fdac08b`，含编译修复与基础路由 e2e 覆盖）。
 - 已修正：合并 PR13 产生的 `domain.Issue.RepositoryIDs` 重复声明，`go build ./...` 通过。
 - 已验证：PR01-PR07 栈顶（`feat/p07-verify-scorecard`）上 `go test ./internal/flow ./internal/preset ./internal/domain ./internal/repo` 全绿；`go test ./internal/httpapi` 仅剩两个基线环境失败（`TestInstallCLIPutsOpenCodeOnTheConversationPath`、`TestBrowserStreamPushesFramesAndRunsCommands`），在本地 main 上同样失败。
 - 已验证：`node --test e2e/unit/preset-*.test.mjs` 21 pass。
