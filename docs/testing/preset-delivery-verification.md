@@ -84,14 +84,14 @@ live 检查（真实 API）：
 - 运行时把 pstack materialize 到 `.agentflow/capability/pstack`，OpenCode 从 `plugins` 加载 `opencode/index.js`；pstack model sheet 写入私有 HOME。
 - 复核：`openspec --version` = 2.2.0；`opencode --version` = 2.4.3；pstack 68 skills；运行日志出现 `loading plugin .../pstack/opencode`。
 
-真实模型低风险链（`preset-small-accept-1796270288`）：
+真实模型低风险链（`preset-small-accept-1796270288`，run `run-1796271328867818686`）：
 
 - 六个节点 `spec → implement → test → review → mr → accept` 全部 `succeeded`，人工 accept 已批准。
 - 产物：`hello.txt`（`hello pstack 2`）、`verify.sh`（输出 `OK`）、`spec.md`、`implementation.md`、`test-report.md`、`review.md`、`mr-body.md`。
 - 评审节点记录 `reviewIndependence`；评审角色与实现角色为不同 agent。
 - pstack 插件在评审调用的 OpenCode 日志中成功加载。
 
-真实模型高风险样例（`high-risk-accept-1796271610`，只声明 `migration`）：
+真实模型高风险样例（`high-risk-accept-1796271610`，run `run-1796271624449176825`，只声明 `migration`）：
 
 - `spec → implement → specialty-verify → rollback-verify → accept` 全部 `succeeded`。
 - `specialty-verify` 只执行 `risk-migration` 命令门（日志 `PASS migration-verify`）；`permission`/`concurrency`/`budget` 门未执行。
