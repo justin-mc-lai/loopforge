@@ -81,6 +81,13 @@ func TestVerifyScorecardEmptyMatrixBlocks(t *testing.T) {
 	}
 }
 
+func TestGovernanceGateRejectsAForcedPass(t *testing.T) {
+	forged := VerifyScorecard{BlockMerge: false}
+	if err := GovernanceGate(forged); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("zero scorecard bypass = %v", err)
+	}
+}
+
 func containsString(items []string, want string) bool {
 	for _, item := range items {
 		if item == want {
