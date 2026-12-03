@@ -111,7 +111,6 @@ func TestPresetTemplatesShareSixDistinctRoles(t *testing.T) {
 		"preset-role-spec", "preset-role-design", "preset-role-implement",
 		"preset-role-test", "preset-role-review", "preset-role-risk",
 	}
-	seenPairs := map[string]string{}
 	for _, template := range templates {
 		if len(template.Agents) != len(wantIDs) {
 			t.Fatalf("%s has %d roles, want %d", template.Workflow.ID, len(template.Agents), len(wantIDs))
@@ -125,20 +124,59 @@ func TestPresetTemplatesShareSixDistinctRoles(t *testing.T) {
 			if !strings.Contains(agent.Prompt, "{{input}}") {
 				t.Errorf("%s role %s drops run input", template.Workflow.ID, agent.ID)
 			}
-			pair := agent.ExecutorID + ":" + agent.Model
-			if other, ok := seenPairs[pair]; ok && other != agent.ID {
-				t.Errorf("roles %s and %s share %s", other, agent.ID, pair)
+			if agent.ExecutorID != "opencode" {
+				t.Errorf("%s role %s executor = %q, want opencode for pstack", template.Workflow.ID, agent.ID, agent.ExecutorID)
 			}
-			seenPairs[pair] = agent.ID
+			if agent.CapabilityPackage == nil || agent.CapabilityPackage.ID != "pstack" || agent.CapabilityPackage.Version != 1 {
+				t.Errorf("%s role %s pstack binding = %+v", template.Workflow.ID, agent.ID, agent.CapabilityPackage)
+			}
+			if !strings.Contains(agent.Prompt, "pstack") {
+				t.Errorf("%s role %s prompt does not reference pstack", template.Workflow.ID, agent.ID)
+			}
 		}
 		for _, id := range wantIDs {
 			if _, ok := byID[id]; !ok {
 				t.Errorf("%s missing role %s", template.Workflow.ID, id)
 			}
 		}
-		if byID["preset-role-review"].ExecutorID == byID["preset-role-implement"].ExecutorID &&
-			byID["preset-role-review"].Model == byID["preset-role-implement"].Model {
+		if byID["preset-role-review"].ID == byID["preset-role-implement"].ID {
 			t.Errorf("%s review and implement roles are identical", template.Workflow.ID)
 		}
+	}
+}
+
+func TestHighRiskSeedBindsPstackToOpenCode(t *testing.T) {
+	raw, err := os.ReadFile("../../migrations/seed/004_high_risk_template.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile(`^INSERT IGNORE INTO generic_templates .*VALUES \('([^']*)','[^']*','(.*)',UTC_TIMESTAMP\(\)\);$`)
+	found := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		match := pattern.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		found = true
+		payload := strings.NewReplacer(`\\`, `\`, `''`, `'`).Replace(match[2])
+		var template GenericTemplate
+		if err := json.Unmarshal([]byte(payload), &template); err != nil {
+			t.Fatal(err)
+		}
+		if template.Workflow.ID != "high-risk-gated-delivery" {
+			t.Fatalf("template id = %s", template.Workflow.ID)
+		}
+		if len(template.Agents) != 4 {
+			t.Fatalf("agents = %d", len(template.Agents))
+		}
+		for _, agent := range template.Agents {
+			if agent.ExecutorID != "opencode" || agent.CapabilityPackage == nil ||
+				agent.CapabilityPackage.ID != "pstack" || agent.CapabilityPackage.Version != 1 {
+				t.Fatalf("%s binding = %s %+v", agent.ID, agent.ExecutorID, agent.CapabilityPackage)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("high-risk seed row not found")
 	}
 }

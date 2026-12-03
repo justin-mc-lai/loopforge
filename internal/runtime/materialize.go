@@ -22,6 +22,11 @@ type compiledConfig struct {
 	HasSkills   bool
 	HasMCP      bool
 	AgentID     string
+	// CapabilityRoot is the workspace-relative root of the bound preset
+	// package, empty when the role has no package.
+	CapabilityRoot string
+	// PluginPaths are workspace-relative OpenCode plugin entry directories.
+	PluginPaths []string
 	// SystemPrompt is the agent-system.md body for providers that send it
 	// with the task.
 	SystemPrompt string
@@ -104,6 +109,24 @@ func materializeInvocationForDriver(workspace, invocationID string, ex domain.Ex
 	if err != nil {
 		return compiled, err
 	}
+	if assets.CapabilityPackage != nil {
+		packageID := safeID(assets.CapabilityPackage.PackageID)
+		if packageID == "" {
+			return compiled, fmt.Errorf("capability package id is required")
+		}
+		capabilityRel := filepath.Join(".agentflow", "capability", packageID)
+		capabilityRoot := filepath.Join(workspace, capabilityRel)
+		if err := MaterializeCapabilityPackage(capabilityRoot, *assets.CapabilityPackage, assets.CapabilityFiles); err != nil {
+			return compiled, err
+		}
+		compiled.CapabilityRoot = filepath.ToSlash(capabilityRel)
+		pluginDir := filepath.Join(capabilityRoot, "opencode")
+		if info, statErr := os.Stat(pluginDir); statErr == nil && info.IsDir() {
+			// The private HOME and the workspace are mounted at the same
+			// absolute path in Docker, so this path is valid for the CLI.
+			compiled.PluginPaths = append(compiled.PluginPaths, filepath.ToSlash(pluginDir))
+		}
+	}
 	for _, kind := range []string{"skills", "rules", "mcp"} {
 		if err := os.Mkdir(filepath.Join(bindingRoot, kind), 0o700); err != nil {
 			return compiled, err
@@ -121,6 +144,12 @@ func materializeInvocationForDriver(workspace, invocationID string, ex domain.Ex
 		lines = append(lines, "", "## Background Agent results",
 			CodeBuddyBackgroundAgentInstructions,
 			"Collect results required by this step before submitting the gate decision.")
+	}
+	if compiled.CapabilityRoot != "" {
+		lines = append(lines, "", "## Capability Package",
+			"The preset capability package is materialized at `"+compiled.CapabilityRoot+"`.",
+			"Read the relevant `SKILL.md` before using a method; the package also carries agents and references.",
+			"The package is read-only for this invocation.")
 	}
 	selectedSkills := make([]selectedSkill, 0, len(assets.Skills))
 	for _, skill := range assets.Skills {

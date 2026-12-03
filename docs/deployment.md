@@ -522,3 +522,20 @@ code‑merge is performed automatically. The operator must:
 > `-preset-action` binary are unavailable; the unit fixtures and dry‑run
 > scripts constitute the only evidence.
 
+
+## Preset defaults: OpenSpec and pstack
+
+The platform image pins the standalone OpenSpec 2.2.0 binary at
+`/usr/local/bin/openspec` (linux-amd64/arm64, SHA-256 verified at build time)
+and OpenCode 2.4.3. The installer imports `deploy/presets/v2`, the
+MIT-licensed pstack package, before applying `migrations/seed/*.sql`; seed
+003/004 bind `pstack@1` to the six shared preset roles and select the
+`opencode` executor. The pstack plugin is materialized into each run at
+`.agentflow/capability/pstack/opencode` and loaded through OpenCode's
+`plugins` list; the pstack model sheet is pinned in the private HOME.
+
+Existing installations that already seeded the old preset roles must refresh
+the four built-in generic templates (delete the shipped `preset-*` and
+`high-risk-gated-delivery` rows and re-run `scripts/install-schema-extensions.sh`)
+or clone the templates and bind `pstack@1` manually. User copies are never
+changed by the seed refresh.

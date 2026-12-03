@@ -17,6 +17,15 @@ if ! bash scripts/install-observability-schema.sh; then
   printf '  Run migrations/001_run_obs_generated_columns.sql against the LoopForge database, then retry.\n' >&2
   exit 1
 fi
+# Preset releases stay explicit, but the installer is that explicit step: the
+# shipped pstack release must exist before seed 003/004 bind it to the preset
+# roles. A server restart never imports a release.
+if docker_access compose exec -T platform test -f /app/deploy/presets/v2/manifest.json; then
+  docker_access compose exec -T platform /app/bin/agentflow \
+    -preset-action import -preset-release /app/deploy/presets/v2/manifest.json
+else
+  printf '  preset v2 is not in this image; skipping the default pstack import.\n'
+fi
 cat migrations/seed/*.sql \
   migrations/033_generic_sop_mr_node.sql \
   migrations/038_generic_sop_host_credentials.sql \

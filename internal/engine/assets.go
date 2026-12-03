@@ -160,6 +160,15 @@ func (e *Engine) resolveAssets(agent domain.AgentDefinition, projectID, workflow
 		}
 	}
 	e.appendWorkflowGlobalRules(&bundle, projectID, workflowID)
+	if agent.CapabilityPackage != nil && e.repo.CapabilityPackagesRepo != nil {
+		ref := agent.CapabilityPackage
+		if version, ok := e.repo.CapabilityPackageVersion(ref.ID, ref.Version); ok {
+			if files, err := e.repo.CapabilityPackageFiles(ref.ID, ref.Version); err == nil {
+				bundle.CapabilityPackage = &version
+				bundle.CapabilityFiles = files
+			}
+		}
+	}
 	return bundle
 }
 

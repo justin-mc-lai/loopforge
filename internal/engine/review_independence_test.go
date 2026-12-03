@@ -31,37 +31,33 @@ func putIndependenceAgent(t *testing.T, st *repo.Store, id, executor, model stri
 	}
 }
 
-func TestValidateReviewIndependenceRejectsThreeSharedDimensions(t *testing.T) {
-	cases := []struct {
-		name           string
-		implementID    string
-		reviewID       string
-		implementExec  string
-		implementModel string
-		reviewExec     string
-		reviewModel    string
-		want           string
-	}{
-		{"same agent", "same-role", "same-role", "codebuddy", "m1", "codebuddy", "m1", "相同角色"},
-		{"same executor", "impl-exec", "review-exec", "codebuddy", "m1", "codebuddy", "m1", "相同执行器"},
-		{"same model", "impl-model", "review-model", "codebuddy", "shared-model", "codex", "shared-model", "相同模型"},
+func TestValidateReviewIndependenceRejectsOnlyAllSharedDimensions(t *testing.T) {
+	st, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			st, err := repo.OpenTest()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer st.Close()
-			putIndependenceAgent(t, st, tc.implementID, tc.implementExec, tc.implementModel)
-			if tc.implementID != tc.reviewID {
-				putIndependenceAgent(t, st, tc.reviewID, tc.reviewExec, tc.reviewModel)
-			}
-			_, err = validateReviewIndependence(st, independenceTestWorkflow(tc.implementID, tc.reviewID))
-			if err == nil || !strings.Contains(err.Error(), "blocked") || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("err = %v; want blocked with %q", err, tc.want)
-			}
-		})
+	defer st.Close()
+	putIndependenceAgent(t, st, "same-role", "codebuddy", "m1")
+	if _, err := validateReviewIndependence(st, independenceTestWorkflow("same-role", "same-role")); err == nil ||
+		!strings.Contains(err.Error(), "blocked") || !strings.Contains(err.Error(), "相同角色") {
+		t.Fatalf("all-same reviewer error = %v", err)
+	}
+}
+
+func TestValidateReviewIndependenceAllowsDistinctRoleWithSharedExecutorAndModel(t *testing.T) {
+	st, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	putIndependenceAgent(t, st, "impl-role", "opencode", "m1")
+	putIndependenceAgent(t, st, "review-role", "opencode", "m1")
+	results, err := validateReviewIndependence(st, independenceTestWorkflow("impl-role", "review-role"))
+	if err != nil {
+		t.Fatalf("distinct role rejected: %v", err)
+	}
+	if result := results["review"]; result == nil || !result.Distinct {
+		t.Fatalf("review result = %+v", result)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"agentflow/internal/domain"
 	"agentflow/internal/repo"
@@ -250,5 +251,28 @@ func TestShippedPresetReleaseImports(t *testing.T) {
 	releases, err := s.PresetReleases()
 	if err != nil || len(releases) != 1 || releases[0].ID != "v1" || releases[0].Version != 1 {
 		t.Fatalf("unexpected shipped release: %+v err=%v", releases, err)
+	}
+}
+
+func TestShippedPstackPresetV2Integrity(t *testing.T) {
+	dir := filepath.Join("..", "..", "deploy", "presets", "v2")
+	manifest, hash, err := readPresetManifest(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Release != "v2" || manifest.Version != 2 {
+		t.Fatalf("release = %s v%d", manifest.Release, manifest.Version)
+	}
+	if len(manifest.Packages) != 1 || manifest.Packages[0].PackageID != "pstack" {
+		t.Fatalf("packages = %+v", manifest.Packages)
+	}
+	if len(manifest.Packages[0].Files) != 667 {
+		t.Fatalf("pstack files = %d, want 667", len(manifest.Packages[0].Files))
+	}
+	if _, err := buildPresetPackageImport(manifest, manifest.Packages[0], dir, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if len(hash) != 64 {
+		t.Fatalf("manifest hash = %q", hash)
 	}
 }

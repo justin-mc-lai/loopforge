@@ -253,3 +253,16 @@ func TestWritePStackModelSheet(t *testing.T) {
 		t.Fatalf("sheet without a model:\n%s", data)
 	}
 }
+
+func TestWriteAgentCLIMCPConfigOpenCodeAddsCapabilityPlugins(t *testing.T) {
+	home := t.TempDir()
+	plugin := "/workspace/.agentflow/capability/pstack/opencode"
+	if err := WriteAgentCLIMCPConfig(AgentCLIOpenCode, HostAgentCLIHome(home), map[string]any{}, AgentCLIMCPOptions{Plugins: []string{plugin}}); err != nil {
+		t.Fatal(err)
+	}
+	doc := readAgentCLIMCPDoc(t, home, ".config/opencode/opencode.json").(map[string]any)
+	plugins, _ := doc["plugins"].([]any)
+	if len(plugins) != 1 || plugins[0] != plugin {
+		t.Fatalf("plugins = %v", doc["plugins"])
+	}
+}

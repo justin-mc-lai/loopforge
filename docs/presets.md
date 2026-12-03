@@ -6,8 +6,10 @@ catalog assets: importing a release only pins immutable package versions in
 the database. Upgrading a preset means publishing a new release version and
 importing it; existing user copies stay untouched.
 
-The server does not import presets at startup. `scripts/install-schema-extensions.sh`
-and `start.sh` deliberately leave import out.
+The server does not import presets at startup. The installer runs the explicit
+import once, before applying `migrations/seed/*.sql`, so the shipped `v2`
+release (pstack) exists before the preset roles bind it. `start.sh pull` on an
+older image without `deploy/presets/v2` skips that import instead of failing.
 
 ## Release directory
 
@@ -30,9 +32,12 @@ deploy/presets/<release>/
   `domain.CapabilityManifestHash`. It is not the hash of a single file.
 - `manifest.sha256` contains the sha256 of the exact bytes of `manifest.json`.
 
-`deploy/presets/v1` is the minimal shipped release: one package
-(`preset-core`) with three real placeholder files. It is a format example,
-not a copy of any host-specific skill collection.
+`deploy/presets/v1` is the minimal format example: one package
+(`preset-core`) with three placeholder files. `deploy/presets/v2` is the
+default pstack release: the MIT-licensed pstack plugin at upstream commit
+`b9ad502` (667 files, 6.2 MB), pinned as package `pstack` version 1. The
+installer imports it and seed 003/004 binds it to the six shared roles; the
+roles use OpenCode, the pinned pstack host.
 
 ## Commands
 

@@ -116,6 +116,11 @@ type AgentAssetBundle struct {
 	// runner machines can materialize them into the sandbox.
 	SkillFiles map[string]map[string][]byte `json:"skillFiles,omitempty"`
 	MCPFiles   map[string]map[string][]byte `json:"mcpFiles,omitempty"`
+	// CapabilityPackage carries the exact preset package version bound to the
+	// role, and CapabilityFiles its frozen payload. Both travel with the bundle
+	// so a local or remote invocation materializes the same tree.
+	CapabilityPackage *CapabilityPackageVersion        `json:"capabilityPackage,omitempty"`
+	CapabilityFiles   map[string]CapabilityPackageFile `json:"capabilityFiles,omitempty"`
 }
 
 // DockerfileDefinition is the build recipe a runner spec carries for a docker
@@ -135,20 +140,20 @@ type DockerfileDefinition struct {
 }
 
 type SandboxProfile struct {
-	ID             string            `json:"id"`
-	Name           string            `json:"name"`
-	Description    string            `json:"description,omitempty"`
-	Toolchain      string            `json:"toolchain,omitempty"`
-	ProjectID      string            `json:"projectId,omitempty"`
-	Shared         bool              `json:"shared,omitempty"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Description     string            `json:"description,omitempty"`
+	Toolchain       string            `json:"toolchain,omitempty"`
+	ProjectID       string            `json:"projectId,omitempty"`
+	Shared          bool              `json:"shared,omitempty"`
 	Driver          string            `json:"driver"` // native, docker (seatbelt / bwrap are resolved native values)
 	ReadOnlyRootFS  bool              `json:"readOnlyRootFS"`
 	Privileged      bool              `json:"privileged,omitempty"`
 	NetworkDisabled bool              `json:"networkDisabled,omitempty"`
 	CPUMillicores   int64             `json:"cpuMillicores,omitempty"`
-	MemoryMiB      int64             `json:"memoryMiB,omitempty"`
-	StorageMiB     int64             `json:"storageMiB,omitempty"`
-	Environment    map[string]string `json:"environment,omitempty"`
+	MemoryMiB       int64             `json:"memoryMiB,omitempty"`
+	StorageMiB      int64             `json:"storageMiB,omitempty"`
+	Environment     map[string]string `json:"environment,omitempty"`
 	// Dockerfile is the image recipe of a docker sandbox.
 	Dockerfile *SandboxDockerfile `json:"dockerfile,omitempty"`
 	// DockerfileID names the recipe in runner specs (see RunnerSandbox);

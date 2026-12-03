@@ -53,18 +53,14 @@ func validateReviewIndependence(st *repo.Store, wf domain.WorkflowDefinition) (m
 			Distinct:       true,
 			Reason:         "评审角色与被评审角色已区分",
 		}
-		switch {
-		case reviewer.AgentID == reviewed.AgentID:
+		// At least one dimension must differ. Only an all-identical reviewer is
+		// self-review; sharing an executor or model alone is acceptable when the
+		// roles are distinct.
+		if reviewer.AgentID == reviewed.AgentID &&
+			reviewExecutor.ID == reviewedExecutor.ID &&
+			reviewExecutor.Model == reviewedExecutor.Model {
 			result.Distinct = false
-			result.Reason = reviewIndependenceReason("角色", reviewer.AgentID)
-			return nil, apperr.New(apperr.Invalid, result.Reason)
-		case reviewExecutor.ID == reviewedExecutor.ID:
-			result.Distinct = false
-			result.Reason = reviewIndependenceReason("执行器", reviewExecutor.ID)
-			return nil, apperr.New(apperr.Invalid, result.Reason)
-		case reviewExecutor.Model == reviewedExecutor.Model:
-			result.Distinct = false
-			result.Reason = reviewIndependenceReason("模型", reviewExecutor.Model)
+			result.Reason = "blocked: 评审与被评审节点使用相同角色、执行器和模型，无法独立评审"
 			return nil, apperr.New(apperr.Invalid, result.Reason)
 		}
 		results[reviewer.ID] = result
@@ -74,10 +70,6 @@ func validateReviewIndependence(st *repo.Store, wf domain.WorkflowDefinition) (m
 
 func reviewIndependenceBlocked(reviewerID, reviewedID, detail string) error {
 	return apperr.Newf(apperr.Invalid, "blocked: 节点 %q 对 %q 的评审独立性校验失败：%s", reviewerID, reviewedID, detail)
-}
-
-func reviewIndependenceReason(kind, value string) string {
-	return fmt.Sprintf("blocked: 评审与被评审节点使用相同%s %q，无法独立评审", kind, value)
 }
 
 // ValidateTierDowngrade is the engine-level gate for changing a requirement's

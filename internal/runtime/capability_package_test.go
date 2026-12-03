@@ -25,6 +25,7 @@ func capabilityRuntimeFixture(t *testing.T) (domain.CapabilityPackageVersion, ma
 			"skills/beta/SKILL.md":       {Content: "# beta\n"},
 			"skills/beta/scripts/run.sh": {Content: "#!/bin/sh\necho beta\n", Mode: 0o755},
 			"skills/alpha/link":          {SymlinkTarget: "../beta/SKILL.md"},
+			"opencode/index.js":          {Content: "export default {}\n"},
 		},
 	}
 	version, files, err := domain.BuildCapabilityPackageVersion(in, time.Now().UTC())

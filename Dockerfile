@@ -52,6 +52,22 @@ RUN case "${TARGETARCH:-amd64}" in \
  && install -m 0755 /tmp/package/bin/opencode /usr/local/bin/opencode \
  && rm -rf /tmp/package /tmp/opencode.tgz \
  && opencode --version
+# OpenSpec is the sole specification source for preset delivery. Pin the
+# standalone binary; the platform never downloads it at runtime.
+ARG OPENSPEC_VERSION=2.2.0
+ARG OPENSPEC_SHA256_AMD64=f91f0bc22ecd51279178bf91aaf6149ceba5b95dae9cc46f80f91fb14633e594
+ARG OPENSPEC_SHA256_ARM64=a3d3f4398579358816a4e6e6306a4dac998f81fa5b3292edaa1a478d4acdd0d7
+RUN case "${TARGETARCH:-amd64}" in \
+      amd64) arch=x64 sum="${OPENSPEC_SHA256_AMD64}" ;; \
+      arm64) arch=arm64 sum="${OPENSPEC_SHA256_ARM64}" ;; \
+      *) echo "unsupported arch ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/openspec.tgz "https://github.com/Fission-AI/OpenSpec/releases/download/v${OPENSPEC_VERSION}/openspec-linux-${arch}.tar.gz" \
+ && echo "${sum}  /tmp/openspec.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/openspec.tgz -C /tmp openspec \
+ && install -m 0755 /tmp/openspec /usr/local/bin/openspec \
+ && rm -f /tmp/openspec /tmp/openspec.tgz \
+ && openspec --version
 # A relocatable Python that sandboxes of images without python3 mount for the
 # native CLI hooks (internal/runtime/toolchain.go). Its terminfo database has
 # names differing only in case, which a case-insensitive data directory (macOS)
@@ -76,6 +92,7 @@ COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 WORKDIR /app
 COPY --from=build /out/ /app/bin/
+COPY deploy/presets/ /app/deploy/presets/
 COPY LICENSE THIRD_PARTY_NOTICES.md /app/
 COPY third_party/go/ /app/third_party/go/
 ENV PATH="/app/bin:${PATH}"

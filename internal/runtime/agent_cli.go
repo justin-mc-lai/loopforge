@@ -91,6 +91,9 @@ type AgentCLIOptions struct {
 	// SystemPromptFile is the system prompt path as the process sees it
 	// (relative paths resolve against the working directory).
 	SystemPromptFile string
+	// Plugins are workspace-relative OpenCode plugin entry directories
+	// materialized from the role's capability package.
+	Plugins []string `json:",omitempty"`
 	// PromptFile supplies Kimi's user turn through its UserPromptSubmit hook.
 	PromptFile string `json:",omitempty"`
 	// ReadOnly is AgentCLICommandOptions.Chat.
@@ -133,6 +136,9 @@ type AgentCLIMCPOptions struct {
 	// ReadOnly denies the CLI's own shell, edit and web tools (AI 对话 runs on
 	// the control plane); MCP tools stay available.
 	ReadOnly bool
+	// Plugins are absolute OpenCode plugin entry directories materialized from
+	// the role's capability package.
+	Plugins []string
 }
 
 var dshServerNameRe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
@@ -214,6 +220,9 @@ func WriteAgentCLIMCPConfig(kind string, home AgentCLIHome, entries map[string]a
 		merged["permission"] = permission
 		merged["autoupdate"] = false
 		merged["share"] = "disabled"
+		if len(options.Plugins) > 0 {
+			merged["plugins"] = options.Plugins
+		}
 		document = merged
 	case AgentCLIDeepSeek:
 		if len(dshInserts) == 0 {
@@ -448,6 +457,17 @@ func ApplyAgentCLICredential(kind string, cred ProviderCredential, options Agent
 		return nil, nil, fmt.Errorf("%s 需要在个人配置中填写 Base URL", AgentCLILabel(kind))
 	}
 	model := strings.TrimSpace(options.Model)
+	if model == "" && kind == AgentCLIOpenCode {
+		// Preset roles leave the model unset so the user's first configured
+		// OpenCode model is the default. The model sheet pins pstack to the
+		// same provider/model pair.
+		for _, candidate := range cred.Models {
+			if id := strings.TrimSpace(candidate.ID); id != "" {
+				model = id
+				break
+			}
+		}
+	}
 	if model == "" && !agentCLIModelOptional(kind, baseURL) {
 		return nil, nil, fmt.Errorf("%s 需要指定模型", AgentCLILabel(kind))
 	}
@@ -489,6 +509,9 @@ func ApplyAgentCLICredential(kind string, cred ProviderCredential, options Agent
 		}
 		if prompt := strings.TrimSpace(options.SystemPromptFile); prompt != "" {
 			config["instructions"] = []string{prompt}
+		}
+		if len(options.Plugins) > 0 {
+			config["plugins"] = options.Plugins
 		}
 		content, _ := json.Marshal(config)
 		env[agentCLIKeyEnv] = key

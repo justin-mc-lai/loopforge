@@ -34,7 +34,7 @@ func (p agentCLIProvider) Materialize(ctx *providerMaterializeContext) error {
 	if _, err := EnsureControlDirectory(ctx.Workspace, "private-home", name); err != nil {
 		return err
 	}
-	if err := WriteAgentCLIMCPConfig(p.kind, WorkspaceAgentCLIHome(ctx.Workspace, name), entries, AgentCLIMCPOptions{}); err != nil {
+	if err := WriteAgentCLIMCPConfig(p.kind, WorkspaceAgentCLIHome(ctx.Workspace, name), entries, AgentCLIMCPOptions{Plugins: ctx.Compiled.PluginPaths}); err != nil {
 		return err
 	}
 	ctx.Compiled.SystemPrompt = string(ctx.Content)
@@ -78,7 +78,7 @@ func (p agentCLIProvider) Prepare(in providerInvocation) (CommandSpec, error) {
 		Binary: in.Executor.Binary, Model: in.Executor.Model, Effort: in.Executor.Effort,
 		Resume: in.Options.ResumeSessionID, Prompt: positionalPrompt(in),
 		SystemPrompt: in.Compiled.SystemPrompt, SystemPromptFile: systemFile, Extra: in.Executor.Args,
-		RunnerLogin: in.Options.RunnerLogin,
+		Plugins: in.Compiled.PluginPaths, RunnerLogin: in.Options.RunnerLogin,
 	})
 	command.CredentialBindings = []CredentialBinding{BindAgentCLI, BindGit, BindMCP}
 	command.PrivateHome = true
@@ -100,6 +100,9 @@ type AgentCLICommandOptions struct {
 	// text as a path the process can read.
 	SystemPrompt, SystemPromptFile string
 	Extra                          []string
+	// Plugins are workspace-relative OpenCode plugin directories from the
+	// role's capability package.
+	Plugins []string
 	// Chat runs the CLI for AI 对话 on the control plane: MCP tools stay
 	// available, shell, file writes and web access do not. The MCP
 	// configuration (WriteAgentCLIMCPConfig ReadOnly) completes the policy.
@@ -192,7 +195,7 @@ func agentCLICommand(kind string, o AgentCLICommandOptions, input *AgentCLIConve
 	var argv []string
 	acp := input != nil && input.ACPPrompt != nil
 	readOnly := o.Chat && !o.Workspace
-	options := AgentCLIOptions{Model: model, Effort: effort, ReadOnly: readOnly}
+	options := AgentCLIOptions{Model: model, Effort: effort, ReadOnly: readOnly, Plugins: append([]string(nil), o.Plugins...)}
 	if input != nil {
 		options.PromptFile = input.promptFile
 	}
