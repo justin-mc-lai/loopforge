@@ -2,8 +2,8 @@
 
 日期：2026-12-03
 集成分支：`fix/p16-preset-evidence`（含 PR01-PR16）
-集成基线：`integration/preset-delivery-base` = `21ddd9b`（本地 main + 编译修复）
-PR07 栈顶：`8a28216`
+集成基线：`integration/preset-delivery-base` = `fdac08b`（本地 main + 编译修复）
+PR07 栈顶：`41f0c98`
 
 ## 通过项
 
@@ -37,3 +37,9 @@ PR07 栈顶：`8a28216`
 - PR16 live 场景：`AGENTFLOW_E2E_PRESET_READY=1` 未开启，需合并部署后执行。
 - 真实升级/回退演练：需要 Compose/staging 环境；当前只有 dry-run 脚本与文档。
 - 浏览器端到端走查：未执行；前端单测通过。
+
+## 路由覆盖
+
+- `e2e/api/74-preset-base-coverage.test.mjs`：覆盖 capability package 列表、evolution budget、SOP assertions、baseline reset、wake 五个基础路由。
+- `e2e/api/76-preset-combos.test.mjs`：覆盖 `GET /api/preset-combos`、`GET /api/preset-combos/:id`、`POST /api/preset-combos/preflight` 三个新路由。
+- 这些测试放在集成基线与 PR04 分支，确保每个栈式 PR 的 browser job 仍达到 85% 路由覆盖阈值。
