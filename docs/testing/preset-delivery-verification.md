@@ -98,8 +98,17 @@ live 检查（真实 API）：
 - `rollback-verify` 要求 `rollback.md`、`rollback-feasibility.md` 和人工批准；人工批准后通过。
 - 未命中信号没有生成无关门，符合“高风险只跑命中专项”。
 
+真实模型 OpenSpec 低风险链（`preset-os-accept-1796272990`，run `run-1796272996499971883`）：
+
+- 六个节点全部 `succeeded`，人工 accept 已批准。
+- 工作区生成 `openspec/changes/add-hello/`（proposal/design/tasks/spec delta）和 `openspec/config.yaml`。
+- `test-report.md` 与 `review.md` 均记录真实执行：`openspec validate add-hello --strict` 返回
+  `Change 'add-hello' is valid`；`openspec validate --all --strict` 为 1 passed / 0 failed。
+- 评审节点独立重跑了 OpenSpec validate 与产物检查，未只采信上游报告。
+- pstack 插件在同一次运行中加载；六个角色均为 `opencode` + `pstack@1`。
+
 未验证：
 
 - 真实 GitHub MR：本次运行没有绑定代码仓库，`mr` 节点只产出 `mr-body.md`。
-- OpenSpec 真实 change 的绑定/失效/重确认：二进制已具备，未在本次运行中创建 change。
+- OpenSpec 平台绑定/哈希失效/重确认 API：未在本次运行中调用；本次只验证了真实 change 创建与 `openspec validate --strict`。
 - 远端 staging/生产部署：本次是本机 Compose。

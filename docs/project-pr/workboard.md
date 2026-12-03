@@ -53,6 +53,7 @@
 - 安装器导入 v2；seed 003/004 六个共享角色使用 `opencode` 并绑定 `pstack@1`。
 - 运行时 materialize pstack 并加载 `opencode/index.js`；运行日志已确认插件加载。
 - 低风险真实模型运行 `run-1796271328867818686`：6 节点全部 succeeded，accept 已批准。
+- OpenSpec 低风险运行 `run-1796272996499971883`：真实创建 `add-hello` change，`openspec validate --strict` 通过；6 节点全部 succeeded。
 - 高风险 migration 样例 `run-1796271624449176825`：仅 `risk-migration` 门执行，rollback 人工门通过，accept 已批准。
 - 证据：`docs/testing/preset-delivery-verification.md`。
 
