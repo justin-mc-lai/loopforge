@@ -99,8 +99,8 @@ fixture 与文档，使其与 PR13/PR14 的真实契约一致。合并顺序与�
 ## PR06 — risk signals & gates
 
 - [x] 依赖：PR05
-- [x] 文件：`internal/preset/risk.go`、`internal/preset/risk_test.go`
-- [x] 变更：四信号 `permission/migration/concurrency/budget` 映射四个专用门；未知信号 fail closed；重复去重；`budget` 失败转人工；非空信号集追加回退门；不可逆只生成 `risk-irreversible-confirm` 人工门。
+- [x] 文件：`internal/preset/risk.go`、`internal/preset/risk_test.go`、`internal/engine/risk_wiring.go`、`internal/engine/risk_wiring_test.go`
+- [x] 变更：四信号 `permission/migration/concurrency/budget` 映射四个专用门；未知信号 fail closed；重复去重；`budget` 失败转人工；非空信号集追加回退门；不可逆只生成 `risk-irreversible-confirm` 人工门。引擎在解析角色时只保留声明信号的专项门，并补齐缺失的声明门；未声明信号的门不会执行。
 - [x] 结果：高风险只跑命中项，不用无关检查凑数。
 - [x] 验证 unit：`go test ./internal/preset -run TestRisk`（6 个测试）。
 - [ ] 验证 live：门禁执行路径由 PR14 的 `engine.SelectVerificationGates` 覆盖。

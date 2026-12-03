@@ -24,8 +24,8 @@
 | PR03 | AI 员工唯一工作流 | `feat/p03-employee-binding`（stacked） | ready_for_review · #28 | `go test ./internal/repo -run TestAgentWorkflow` 2 pass；catalog/agent HTTP pass | commit `3cd89d3`；PR #28；唯一绑定、skill 存在性、克隆解绑、删除保护 |
 | PR04 | preset-combo registry | `feat/p04-preset-registry`（stacked） | ready_for_review · #30 | `go test ./internal/preset -run TestPresetRegistry` 5 pass；HTTP 2 pass | commit `47476df`；PR #30；8 个只读组合、`GET /api/preset-combos` |
 | PR05 | preflight 预检 | `feat/p05-preset-preflight`（stacked） | ready_for_review · #31 | `go test ./internal/preset -run TestPreflight` 6 pass；HTTP pass | commit `bbfaf15`；PR #31；十项 key、四状态、`POST /api/preset-combos/preflight` |
-| PR06 | risk signals & gates | `feat/p06-risk-gates`（stacked） | ready_for_review · #32 | `go test ./internal/preset -run TestRisk` 6 pass | commit `983c7b7`；PR #32；四信号四专用门、unknown fail closed |
-| PR07 | verify matrix & scorecard | `feat/p07-verify-scorecard`（stacked） | ready_for_review · #33 | `go test ./internal/preset -run TestVerify` 6 pass | commit `8a28216`；PR #33；BlockMerge + GovernanceGate |
+| PR06 | risk signals & gates | `feat/p06-risk-gates`（stacked） | ready_for_review · #32 | `go test ./internal/preset -run TestRisk` 6 pass；`go test ./internal/engine -run TestApplyRiskSignalGates` 4 pass | commit `a384bfa`；PR #32；四信号四专用门、unknown fail closed；`engine.applyRiskSignalGates` 只执行声明信号 |
+| PR07 | verify matrix & scorecard | `feat/p07-verify-scorecard`（stacked） | ready_for_review · #33 | `go test ./internal/preset -run TestVerify` 6 pass | commit `dc494fa`；PR #33；BlockMerge + GovernanceGate |
 | PR08 | capability package | `feat/p08-capability-package` | merged_local | 相关 domain/repo/httpapi/runtime 测试 | 远端 PR #17 已 merged |
 | PR09 | OpenSpec 绑定 | `feat/p09-openspec-binding` | merged_local | domain/runtime/engine + e2e unit | 远端 PR #21 open；本地 main 已合并 |
 | PR10 | preset release | `feat/p10-preset-release` | merged_local | domain/repo/cmd + docs | 远端 PR #22 open；本地 main 已合并 |
@@ -34,7 +34,7 @@
 | PR13 | 三种组合/六角色 | `feat/p13-preset-sops` | merged_local | domain/engine/repo tests + seed | 远端 PR #24 open；本地 main 已合并 |
 | PR14 | 高风险专项门 | `feat/p14-high-risk-gates` | merged_local | engine tests + seed | 远端 PR #25 open；本地 main 已合并 |
 | PR15 | 前端预置/预检 | `feat/p15-frontend` | merged_local | web node tests | 远端 PR #26 open；本地 main 已合并 |
-| PR16 | E2E/运维文档 | `fix/p16-preset-evidence`（stacked on PR07 + main） | ready_for_review · #34 | `node --test e2e/unit/preset-*.test.mjs` 21 pass；live gate 未开 | commits `ad1fc7a`, `11a773d`；验证矩阵 `docs/testing/preset-delivery-verification.md`；PR #34；修正 fixture 为 small/complex/high_risk、四风险信号、十项预检；plan/workboard 同步 |
+| PR16 | E2E/运维文档 | `fix/p16-preset-evidence`（stacked on PR07 + main） | ready_for_review · #34 | `node --test e2e/unit/preset-*.test.mjs` 21 pass；live gate 未开 | commits `8d92c8f`..`6e38326`；验证矩阵 `docs/testing/preset-delivery-verification.md`；PR #34；修正 fixture 为 small/complex/high_risk、四风险信号、十项预检；plan/workboard 同步 |
 
 ## 集成状态
 
