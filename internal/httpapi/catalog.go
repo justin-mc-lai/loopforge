@@ -427,6 +427,10 @@ func (h *catalogHandlers) agents(c *gin.Context) {
 				v.Version = 1
 			}
 			if err := h.repo.PutAgentWithSharing(v); err != nil {
+				if errors.Is(err, repo.ErrAgentWorkflowConflict) {
+					c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+					return
+				}
 				respond(c, err)
 				return
 			}
@@ -615,6 +619,8 @@ func (h *catalogHandlers) agent(c *gin.Context) {
 		v.ID, v.Name = req.ID, req.Name
 		v.ProjectID = targetProject
 		v.MCPServers = mcpServers
+		// A workflow belongs to exactly one employee; a clone starts unbound.
+		v.WorkflowID = ""
 		v.Shared = false
 		v.Version = 1
 		v.UpdatedAt = time.Time{}
@@ -1261,6 +1267,10 @@ func (h *catalogHandlers) workflow(c *gin.Context) {
 		if err := h.repo.DeleteWorkflow(id); err != nil {
 			if errors.Is(err, repo.ErrWorkflowBoundToRepository) {
 				c.JSON(http.StatusConflict, map[string]string{"error": "该 LOOP 仍是仓库的默认 SOP，请先在仓库设置中解除绑定"})
+				return
+			}
+			if errors.Is(err, repo.ErrWorkflowBoundToAgent) {
+				c.JSON(http.StatusConflict, map[string]string{"error": "该 LOOP 已绑定 AI 员工，请先解除员工绑定"})
 				return
 			}
 			respond(c, err)

@@ -94,12 +94,15 @@ type AgentDefinition struct {
 	// version. Run start freezes the version and manifest hash as a
 	// capability_package run asset pin, so a later package version never
 	// changes a run that already started.
-	CapabilityPackage *AgentCapabilityPackage  `json:"capabilityPackage,omitempty"`
-	Loop              AgentLoopPolicy          `json:"loop"`
-	Interventions     []HumanInterventionPoint `json:"interventions,omitempty"`
-	ArtifactOutputs   []ArtifactContract       `json:"artifactOutputs,omitempty"`
-	Verification      []VerificationGate       `json:"verification"`
-	UpdatedAt         time.Time                `json:"updatedAt"`
+	CapabilityPackage *AgentCapabilityPackage `json:"capabilityPackage,omitempty"`
+	// WorkflowID binds this AI employee to its one delivery LOOP. A workflow is
+	// bound to at most one employee, and a bound workflow cannot be deleted.
+	WorkflowID      string                   `json:"workflowId,omitempty"`
+	Loop            AgentLoopPolicy          `json:"loop"`
+	Interventions   []HumanInterventionPoint `json:"interventions,omitempty"`
+	ArtifactOutputs []ArtifactContract       `json:"artifactOutputs,omitempty"`
+	Verification    []VerificationGate       `json:"verification"`
+	UpdatedAt       time.Time                `json:"updatedAt"`
 }
 
 // AgentCapabilityPackage binds a role to one capability package version.

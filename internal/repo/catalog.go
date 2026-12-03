@@ -104,6 +104,10 @@ func (r *CatalogRepo) PutAgent(v domain.AgentDefinition) error {
 		return errors.New("agent id and name are required")
 	}
 	v.ID = strings.TrimSpace(v.ID)
+	v.WorkflowID = strings.TrimSpace(v.WorkflowID)
+	if err := r.validateAgentWorkflow(v); err != nil {
+		return err
+	}
 	old, hadOld := r.Agent(v.ID)
 	if v.CapabilityPackage != nil {
 		ref := *v.CapabilityPackage
@@ -776,6 +780,9 @@ func (r *CatalogRepo) DeleteWorkflow(id string) error {
 	}
 	if repositories := r.RepositoriesUsingSOP(id); len(repositories) > 0 {
 		return fmt.Errorf("%w: %s", ErrWorkflowBoundToRepository, id)
+	}
+	if agents := r.AgentsUsingWorkflow(id); len(agents) > 0 {
+		return fmt.Errorf("%w: %s", ErrWorkflowBoundToAgent, id)
 	}
 	return r.DB.Table("workflows").Where("id = ?", id).Delete(nil).Error
 }
