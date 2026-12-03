@@ -131,7 +131,9 @@ func chain(ids ...string) []flow.Edge {
 // process-wide catalog.
 func All() []Combo {
 	out := make([]Combo, len(all))
-	copy(out, all)
+	for i := range all {
+		out[i] = cloneCombo(all[i])
+	}
 	return out
 }
 
@@ -140,7 +142,7 @@ func Get(id string) (Combo, bool) {
 	id = strings.TrimSpace(id)
 	for _, combo := range all {
 		if combo.ID == id {
-			return combo, true
+			return cloneCombo(combo), true
 		}
 	}
 	return Combo{}, false
@@ -177,4 +179,23 @@ func ValidateRegistry() error {
 		}
 	}
 	return nil
+}
+
+func cloneCombo(combo Combo) Combo {
+	combo.Flow = cloneFlow(combo.Flow)
+	return combo
+}
+
+func cloneFlow(f flow.Flow) flow.Flow {
+	f.RiskSignals = append(domain.RiskSignals(nil), f.RiskSignals...)
+	f.Nodes = append([]flow.Node(nil), f.Nodes...)
+	for i := range f.Nodes {
+		f.Nodes[i].Artifacts = append([]domain.ArtifactContract(nil), f.Nodes[i].Artifacts...)
+		if f.Nodes[i].Body != nil {
+			body := cloneFlow(*f.Nodes[i].Body)
+			f.Nodes[i].Body = &body
+		}
+	}
+	f.Edges = append([]flow.Edge(nil), f.Edges...)
+	return f
 }

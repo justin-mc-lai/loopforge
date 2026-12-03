@@ -100,3 +100,18 @@ func nodeByID(t *testing.T, f flow.Flow, id string) flow.Node {
 	t.Fatalf("node %s missing", id)
 	return flow.Node{}
 }
+
+func TestPresetRegistryConvertsToStoredWorkflow(t *testing.T) {
+	for _, combo := range All() {
+		wf, err := flow.ToWorkflow(combo.Flow, "generic-docker")
+		if err != nil {
+			t.Fatalf("%s: %v", combo.ID, err)
+		}
+		if wf.ID != combo.ID || wf.DeliveryTier != combo.Tier {
+			t.Fatalf("%s converted to %+v", combo.ID, wf)
+		}
+		if err := domain.ValidateWorkflowMetricStages(wf); err != nil {
+			t.Fatalf("%s: %v", combo.ID, err)
+		}
+	}
+}
