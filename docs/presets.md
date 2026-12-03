@@ -8,8 +8,8 @@ importing it; existing user copies stay untouched.
 
 The server does not import presets at startup. The installer runs the explicit
 import once, before applying `migrations/seed/*.sql`, so the shipped `v2`
-release (pstack) exists before the preset roles bind it. `start.sh pull` on an
-older image without `deploy/presets/v2` skips that import instead of failing.
+release (pstack) exists before the preset roles bind it. `start.sh pull` copies `deploy/presets/v2` into the running platform before
+importing, so an older image without the release still gets the default pstack package.
 
 ## Release directory
 

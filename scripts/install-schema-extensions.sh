@@ -20,12 +20,11 @@ fi
 # Preset releases stay explicit, but the installer is that explicit step: the
 # shipped pstack release must exist before seed 003/004 bind it to the preset
 # roles. A server restart never imports a release.
-if docker_access compose exec -T platform test -f /app/deploy/presets/v2/manifest.json; then
-  docker_access compose exec -T platform /app/bin/agentflow \
-    -preset-action import -preset-release /app/deploy/presets/v2/manifest.json
-else
-  printf '  preset v2 is not in this image; skipping the default pstack import.\n'
-fi
+# Copy the shipped release into the running platform first: an older image may
+# not contain deploy/presets yet, while the host checkout always does.
+docker_access compose cp deploy/presets/v2 platform:/app/deploy/presets/v2
+docker_access compose exec -T platform /app/bin/agentflow \
+  -preset-action import -preset-release /app/deploy/presets/v2/manifest.json
 cat migrations/seed/*.sql \
   migrations/033_generic_sop_mr_node.sql \
   migrations/038_generic_sop_host_credentials.sql \
