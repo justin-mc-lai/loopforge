@@ -67,7 +67,11 @@ func buildFlow(id, name, description string, tier domain.DeliveryTier) flow.Flow
 		PresetVersion: Version,
 	}
 	agent := func(nodeID, nodeName, role, stage, independentOf string) flow.Node {
-		return flow.Node{ID: nodeID, Name: nodeName, Kind: domain.NodeKindAgent, Role: role, Stage: stage, IndependentOf: independentOf}
+		node := flow.Node{ID: nodeID, Name: nodeName, Kind: domain.NodeKindAgent, Role: role, Stage: stage, IndependentOf: independentOf}
+		if independentOf != "" {
+			node.ContextSource = "spec"
+		}
+		return node
 	}
 	switch tier {
 	case domain.DeliveryTierSmall:
