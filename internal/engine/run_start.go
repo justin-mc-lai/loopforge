@@ -154,6 +154,10 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 	if err := validateWithStore(e.repo, wf); err != nil {
 		return domain.Run{}, err
 	}
+	reviewIndependence, err := validateReviewIndependence(e.repo, wf)
+	if err != nil {
+		return domain.Run{}, err
+	}
 	var workspaceSandboxID string
 	var parent domain.Run
 	if executionContext.ParentRunID != "" {
@@ -280,7 +284,11 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 		r.Repositories = append([]domain.RepositoryContext(nil), repositories...)
 	}
 	for _, n := range wf.Nodes {
-		r.Nodes[n.ID] = &domain.NodeRun{NodeID: n.ID, Status: "pending"}
+		nodeRun := &domain.NodeRun{NodeID: n.ID, Status: "pending"}
+		if independence, ok := reviewIndependence[n.ID]; ok {
+			nodeRun.ReviewIndependence = independence
+		}
+		r.Nodes[n.ID] = nodeRun
 	}
 	if parent.ID != "" {
 		if err := inheritSOPHandoff(parent, &r); err != nil {

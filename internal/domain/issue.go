@@ -35,6 +35,13 @@ type Issue struct {
 	// this payload; no separate table owns its state.
 	SpecBinding  *SpecBinding `json:"specBinding,omitempty"`
 	RepositoryID string       `json:"repositoryId,omitempty"`
+	// TierDecision records the chosen delivery tier on the requirement. It is
+	// stored as opaque facts here so the platform never hardcodes tier logic.
+	TierDecision *TierDecision `json:"tierDecision,omitempty"`
+	// RepositoryIDs lists every repository the issue touches. RepositoryID
+	// stays the legacy single-repository field (kept in sync with the first
+	// entry for display and external sync).
+	RepositoryIDs []string `json:"repositoryIds,omitempty"`
 	// RepositoryIDs lists every repository the issue touches. RepositoryID
 	// stays the legacy single-repository field (kept in sync with the first
 	// entry for display and external sync).
