@@ -355,7 +355,7 @@ func workflowAgent(st *repo.Store, wf domain.WorkflowDefinition, id string) (dom
 		if template, ok := st.GenericTemplateByWorkflow(wf.ID); ok {
 			for _, role := range template.Agents {
 				if role.ID == id {
-					return role, true
+					return applyRiskSignalGates(wf, role), true
 				}
 			}
 		}
@@ -374,9 +374,13 @@ func workflowAgent(st *repo.Store, wf domain.WorkflowDefinition, id string) (dom
 				}
 			}
 		}
-		return agent, true
+		return applyRiskSignalGates(wf, agent), true
 	}
-	return st.GenericAgentByID(id)
+	agent, ok := st.GenericAgentByID(id)
+	if !ok {
+		return agent, false
+	}
+	return applyRiskSignalGates(wf, agent), true
 }
 
 // projectSandbox resolves a generic template's preferred sandbox without ever
