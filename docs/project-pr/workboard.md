@@ -12,7 +12,8 @@
 - [x] PR08-PR15 已合入本地 main
 - [x] PR16 E2E/运维文档骨架 + fixture 对齐真实契约
 - [x] PR01-PR16 fast-forward 合入 main（`25b00e2`），PR 栈关闭
-- [x] PR16 live 场景（API/seed 级；完整模型链未跑）
+- [x] PR16 live 场景（API/seed 级）
+- [x] pstack + OpenSpec 默认安装；真实模型低风险链与高风险 migration 样例通过
 - [ ] PR17-PR27（本轮不在范围）
 
 ## PR 执行账本
@@ -44,6 +45,16 @@
 - 已验证：`node --test e2e/unit/preset-*.test.mjs` 21 pass。
 - 已验证 live（API/seed 级）：8 个组合、十项预检、seed 003/004、仓库 SOP 409、员工绑定 409、绑定 workflow 删除 409、preset release v1 导入 integrity OK；gated e2e 7 pass。
 - 未验证：完整模型执行链（未配置 executor 凭据）、OpenSpec 真实 change 失效/重确认、旧实例升级/回退演练、浏览器走查。
+
+## Post-PR16：pstack + OpenSpec 默认安装
+
+- 分支：`feat/pstack-openspec-default`（`e152ed1`）。
+- 镜像：OpenSpec 2.2.0、OpenCode 2.4.3、pstack v2（667 文件，upstream `b9ad502`）。
+- 安装器导入 v2；seed 003/004 六个共享角色使用 `opencode` 并绑定 `pstack@1`。
+- 运行时 materialize pstack 并加载 `opencode/index.js`；运行日志已确认插件加载。
+- 低风险真实模型运行 `run-1796271328867818686`：6 节点全部 succeeded，accept 已批准。
+- 高风险 migration 样例 `run-1796271624449176825`：仅 `risk-migration` 门执行，rollback 人工门通过，accept 已批准。
+- 证据：`docs/testing/preset-delivery-verification.md`。
 
 ## 已决策 / 仍开放
 

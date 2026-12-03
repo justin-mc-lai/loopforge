@@ -73,3 +73,33 @@ live 检查（真实 API）：
 - `e2e/api/74-preset-base-coverage.test.mjs`：覆盖 capability package 列表、evolution budget、SOP assertions、baseline reset、wake 五个基础路由。
 - `e2e/api/76-preset-combos.test.mjs`：覆盖 `GET /api/preset-combos`、`GET /api/preset-combos/:id`、`POST /api/preset-combos/preflight` 三个新路由。
 - 这些测试放在集成基线与 PR04 分支，确保每个栈式 PR 的 browser job 仍达到 85% 路由覆盖阈值。
+
+## pstack + OpenSpec 默认安装与真实模型链路（2026-12-03）
+
+默认安装：
+
+- 镜像内置 OpenSpec `2.2.0`（linux-amd64/arm64，构建期 SHA-256 校验）、OpenCode `2.4.3`。
+- `deploy/presets/v2` 是 MIT pstack 包（667 文件，6.2 MB，upstream `b9ad502`）。
+- 安装器在应用 `migrations/seed/*.sql` 前显式导入 v2；seed 003/004 的六个共享角色改为 `opencode` 并绑定 `pstack@1`。
+- 运行时把 pstack materialize 到 `.agentflow/capability/pstack`，OpenCode 从 `plugins` 加载 `opencode/index.js`；pstack model sheet 写入私有 HOME。
+- 复核：`openspec --version` = 2.2.0；`opencode --version` = 2.4.3；pstack 68 skills；运行日志出现 `loading plugin .../pstack/opencode`。
+
+真实模型低风险链（`preset-small-accept-1796270288`）：
+
+- 六个节点 `spec → implement → test → review → mr → accept` 全部 `succeeded`，人工 accept 已批准。
+- 产物：`hello.txt`（`hello pstack 2`）、`verify.sh`（输出 `OK`）、`spec.md`、`implementation.md`、`test-report.md`、`review.md`、`mr-body.md`。
+- 评审节点记录 `reviewIndependence`；评审角色与实现角色为不同 agent。
+- pstack 插件在评审调用的 OpenCode 日志中成功加载。
+
+真实模型高风险样例（`high-risk-accept-1796271610`，只声明 `migration`）：
+
+- `spec → implement → specialty-verify → rollback-verify → accept` 全部 `succeeded`。
+- `specialty-verify` 只执行 `risk-migration` 命令门（日志 `PASS migration-verify`）；`permission`/`concurrency`/`budget` 门未执行。
+- `rollback-verify` 要求 `rollback.md`、`rollback-feasibility.md` 和人工批准；人工批准后通过。
+- 未命中信号没有生成无关门，符合“高风险只跑命中专项”。
+
+未验证：
+
+- 真实 GitHub MR：本次运行没有绑定代码仓库，`mr` 节点只产出 `mr-body.md`。
+- OpenSpec 真实 change 的绑定/失效/重确认：二进制已具备，未在本次运行中创建 change。
+- 远端 staging/生产部署：本次是本机 Compose。
