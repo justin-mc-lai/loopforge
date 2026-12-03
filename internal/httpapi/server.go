@@ -103,6 +103,7 @@ type Server struct {
 	evolution       *evolutionHandlers // evolution.go / evolution_jobs.go
 	capabilityPkgs  *capabilityPackagesHandlers
 	preflight       *preflightHandlers // preflight.go
+	preset          *presetHandlers    // preset_combos.go
 }
 
 func New(s *repo.Store, e *engine.Engine, syncSvc *tracker.Service, basicUser, basicPass string) *gin.Engine {
@@ -196,6 +197,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		evolution:       newEvolutionHandlers(d),
 		capabilityPkgs:  &capabilityPackagesHandlers{deps: d},
 		preflight:       &preflightHandlers{deps: d},
+		preset:          &presetHandlers{deps: d},
 	}
 	e.WorkspaceActive = func(run domain.Run) bool { return api.runs.terminals.HasRunScope(run.ID) }
 	e.ResolveGitCommitIdentity = func(ctx context.Context, _ int64, cred domain.GitHTTPCredentialSecret) (string, string) {
@@ -581,6 +583,9 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 
 	// --- preflight（主机能力矩阵）---
 	registerPreflightRoutes(g, api.preflight)
+
+	// --- preset combos（只读交付组合目录）---
+	registerPresetRoutes(g, api.preset)
 
 	// --- knowledge connectors (per-user read-only sources) ---
 	g.GET("/api/knowledge/connector-types", api.know.connectorTypes)
