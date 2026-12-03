@@ -332,6 +332,10 @@ func (h *catalogHandlers) saveRepository(c *gin.Context, v domain.Repository) {
 	// local. A request body cannot choose the stored probe result.
 	v.GitHubAPIAccess = h.probeRepositoryGitHubAccess(c.Request.Context(), project, domain.ResolveRepositoryIdentity(v, repositoryIdentityOptions(h.repo, v.ProjectID)))
 	if err := h.repo.PutRepository(v); err != nil {
+		if errors.Is(err, repo.ErrRepositorySOPConflict) {
+			c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
 		respond(c, err)
 		return
 	}
@@ -1255,6 +1259,10 @@ func (h *catalogHandlers) workflow(c *gin.Context) {
 			return
 		}
 		if err := h.repo.DeleteWorkflow(id); err != nil {
+			if errors.Is(err, repo.ErrWorkflowBoundToRepository) {
+				c.JSON(http.StatusConflict, map[string]string{"error": "该 LOOP 仍是仓库的默认 SOP，请先在仓库设置中解除绑定"})
+				return
+			}
 			respond(c, err)
 			return
 		}

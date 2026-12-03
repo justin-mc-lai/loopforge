@@ -175,6 +175,10 @@ type Repository struct {
 	UpdatedAt       time.Time           `json:"updatedAt"`
 
 	WorkBranchNaming *WorkBranchNaming `json:"workBranchNaming,omitempty"`
+	// SOPWorkflowID binds a repository-level default LOOP. A workflow is the
+	// default for at most one repository, and a bound workflow cannot be
+	// deleted until the binding is cleared.
+	SOPWorkflowID string `json:"sopWorkflowId,omitempty"`
 }
 
 // PublicRepository strips the git token for API responses. Clone/push still

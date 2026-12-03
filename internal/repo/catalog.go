@@ -774,6 +774,9 @@ func (r *CatalogRepo) DeleteWorkflow(id string) error {
 	if _, ok := r.storedWorkflow(id); !ok {
 		return fmt.Errorf("workflow not found")
 	}
+	if repositories := r.RepositoriesUsingSOP(id); len(repositories) > 0 {
+		return fmt.Errorf("%w: %s", ErrWorkflowBoundToRepository, id)
+	}
 	return r.DB.Table("workflows").Where("id = ?", id).Delete(nil).Error
 }
 
@@ -821,6 +824,10 @@ func (r *CatalogRepo) Repository(id string) (domain.Repository, bool) {
 func (r *CatalogRepo) PutRepository(v domain.Repository) error {
 	if _, ok := r.projects.Project(v.ProjectID); !ok {
 		return fmt.Errorf("project not found")
+	}
+	v.SOPWorkflowID = strings.TrimSpace(v.SOPWorkflowID)
+	if err := r.validateRepositorySOP(v); err != nil {
+		return err
 	}
 	now := time.Now().UTC()
 	if old, ok := r.Repository(v.ID); ok {
