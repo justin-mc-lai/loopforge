@@ -7,11 +7,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-// Canonical form: sort by path, then hash [path, content] pairs. Reordering
-// files must not change the hash; changing bytes must.
+// Canonical form mirrors domain.CanonicalChangeHash: sort by path, then hash
+// `path + NUL + sha256(content) + newline` for every file. Reordering files
+// must not change the hash; changing bytes must.
 function specHash(files) {
-  const canonical = JSON.stringify([...files].sort((a, b) => a.path.localeCompare(b.path)).map(f => [f.path, f.content]));
-  return createHash('sha256').update(canonical, 'utf8').digest('hex');
+  const hash = createHash('sha256');
+  for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+    hash.update(`${file.path}\0${createHash('sha256').update(file.content, 'utf8').digest('hex')}\n`, 'utf8');
+  }
+  return hash.digest('hex');
 }
 
 const change = {

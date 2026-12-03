@@ -1179,6 +1179,96 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/preset-combos:
+    get:
+      tags: [Workflows]
+      operationId: listPresetCombos
+      summary: List the read-only preset delivery combinations
+      description: |
+        Returns the eight shipped combinations. Each combo pins
+        presetRelease=sops-v1 and presetVersion=1 and is read-only; adopting a
+        combo copies its flow into the project.
+      responses:
+        "200":
+          description: Preset combo catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/PresetCombo"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/preset-combos/{id}:
+    get:
+      tags: [Workflows]
+      operationId: getPresetCombo
+      summary: Read one preset delivery combination
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Preset combo
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PresetCombo"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/preset-combos/preflight:
+    post:
+      tags: [System]
+      operationId: evaluatePresetPreflight
+      summary: Evaluate the ten preset preflight checks
+      description: |
+        Missing or unknown facts are unverified. A blocked or unverified item
+        blocks the start; needs_approval requires the key in approvals.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [comboId]
+              properties:
+                comboId: {type: string}
+                items:
+                  type: array
+                  items: {$ref: "#/components/schemas/PreflightItem"}
+                approvals:
+                  type: array
+                  items: {type: string}
+                config:
+                  type: object
+                  additionalProperties: {type: string}
+      responses:
+        "200":
+          description: Preflight report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comboId, items, ready]
+                properties:
+                  comboId: {type: string}
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/PreflightItem"}
+                  blockers:
+                    type: array
+                    items: {type: string}
+                  ready: {type: boolean}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/openapi.yaml:
     get:
       tags: [System]
@@ -5334,6 +5424,46 @@ components:
             items:
               $ref: "#/components/schemas/ScheduleJob"
   schemas:
+    PresetCombo:
+      type: object
+      required: [id, name, deliveryTier, readonlyTemplate, flow]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        deliveryTier: {type: string, enum: [small, complex, high_risk]}
+        lane: {type: string, enum: [product, frontend, backend, design, repair, other]}
+        readonlyTemplate: {type: boolean, description: Always true for shipped combos.}
+        flow:
+          type: object
+          required: [id, nodes, edges]
+          properties:
+            id: {type: string}
+            name: {type: string}
+            presetRelease: {type: string}
+            presetVersion: {type: integer}
+            entry: {type: string}
+            nodes:
+              type: array
+              items:
+                type: object
+                required: [id, kind]
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  kind: {type: string, enum: [agent, script, approval, sop, governance, loop]}
+                  role: {type: string}
+                  metricStage: {type: string, enum: [clarification, development, testing, none]}
+                  independentOf: {type: string}
+            edges:
+              type: array
+              items:
+                type: object
+                required: [from, to]
+                properties:
+                  from: {type: string}
+                  to: {type: string}
+                  when: {type: string}
     PreflightItem:
       type: object
       required: [key, status]

@@ -19,3 +19,9 @@
 状态使用 Harness 令牌着色与图标，不铺常驻彩色底；插入节点后调用 `AgentFlowHarnessIcons.hydrate()`，动效遵守 `prefers-reduced-motion`。
 
 状态映射的纯函数 `formatPreflightItem()` 与顺序函数 `orderPreflightItems()` 可直接单测：`node --test web/app/preflight.test.mjs`。
+
+## 预设组合目录
+
+`GET /api/preset-combos` 返回 `{items:[...]}`。每项含 `id`、`name`、`description`、`deliveryTier`、`lane`、`readonlyTemplate` 和 `flow`；`flow.nodes` 是只读图。前端只展示组合，不把 `readonlyTemplate` 当成可编辑权限。
+
+`POST /api/preset-combos/preflight` 返回 `{comboId, items, blockers, ready}`。`items` 的十个 key 与 `GET /api/preflight` 一致，顺序固定；`blockers` 逐字展示，`ready=false` 时不得启动。`needs_approval` 只有在 `approvals` 显式包含该 key 时才放行。

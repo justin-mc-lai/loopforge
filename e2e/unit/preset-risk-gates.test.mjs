@@ -1,37 +1,35 @@
-// Unit / no deployment. Fixture-only high-risk signal -> specialized gate
-// mapping, rollback gate and irreversibility rules for preset delivery.
-// No API is called. Live coverage needs PR09-15 merged and deployed before
-// AGENTFLOW_E2E_PRESET_READY=1 is allowed.
+// Unit / no deployment. Fixture-only risk signal -> specialized gate mapping
+// for preset delivery. Mirrors internal/preset/risk.go and
+// internal/engine/high_risk_gates.go. No API is called.
 //   node --test e2e/unit/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// Four signals, each with its own specialized gate. `irreversible` signals
-// can never be cleared by an automatic approval; `rollback` is a separate
-// gate that preserves the spec, user copies and evidence.
+// Four signals. The first three fail the command gate; budget stops for a
+// human. Every non-empty signal set also requires the rollback gates.
 const gates = {
   signals: {
-    production_write: { gate: 'release_gate', irreversible: false, human: true },
-    public_write: { gate: 'external_write_gate', irreversible: true, human: true },
-    data_loss: { gate: 'irreversible_gate', irreversible: true, human: true },
-    credentials: { gate: 'credential_gate', irreversible: true, human: true },
+    permission: { gate: 'risk-permission', onFailure: 'fail', irreversible: false },
+    migration: { gate: 'risk-migration', onFailure: 'fail', irreversible: false },
+    concurrency: { gate: 'risk-concurrency', onFailure: 'fail', irreversible: false },
+    budget: { gate: 'risk-budget', onFailure: 'human', irreversible: true },
   },
   rollback: {
-    gate: 'rollback_gate', human: true,
+    gates: ['risk-rollback-artifact', 'risk-rollback-feasibility', 'risk-rollback-approval'],
+    human: true,
     preserves: ['spec', 'user_copies', 'evidence'],
     deletes: [],
     forbidden: ['auto_merge', 'delete_spec', 'delete_user_copies'],
   },
+  irreversible: { gate: 'risk-irreversible-confirm', mode: 'manual', human: true },
 };
 
 function evaluateRisk(signals, { autoApprove = false, humanApproval = false } = {}) {
-  const matched = signals.map(s => gates.signals[s] || { gate: 'unverified_gate', irreversible: true, human: true });
+  const matched = signals.map(s => gates.signals[s] || { gate: 'unverified_gate', irreversible: true, onFailure: 'human' });
   const required = [...new Set(matched.map(m => m.gate))];
   const irreversible = matched.some(m => m.irreversible);
   const unknown = signals.some(s => !gates.signals[s]);
-  const allowed = !unknown && (irreversible
-    ? humanApproval && !autoApprove
-    : humanApproval || autoApprove);
+  const allowed = !unknown && (irreversible ? humanApproval && !autoApprove : humanApproval || autoApprove);
   return { required, irreversible, unknown, allowed };
 }
 
@@ -39,31 +37,27 @@ function rollbackDecision(request) {
   const forbidden = gates.rollback.forbidden.filter(k => request[k] === true);
   if (forbidden.length) return { allowed: false, reason: `forbidden: ${forbidden.join(',')}` };
   if (!request.humanApproval) return { allowed: false, reason: 'human approval required' };
-  return { allowed: true, gate: gates.rollback.gate, preserves: gates.rollback.preserves };
+  return { allowed: true, gates: gates.rollback.gates, preserves: gates.rollback.preserves };
 }
 
 test('four high-risk signals map to four distinct specialized gates', () => {
   const entries = Object.entries(gates.signals);
   assert.equal(entries.length, 4);
   assert.equal(new Set(entries.map(([, v]) => v.gate)).size, 4, 'no two signals share a generic gate');
-  for (const [, rule] of entries) assert.equal(rule.human, true, 'every specialized gate is a human gate');
+  for (const [, rule] of entries) assert.ok(rule.gate.startsWith('risk-'), 'specialized gate id');
 });
 
 test('an irreversible signal cannot be cleared by automatic approval', () => {
-  for (const signal of ['public_write', 'data_loss', 'credentials']) {
-    assert.equal(gates.signals[signal].irreversible, true, `${signal} must be irreversible`);
-    const auto = evaluateRisk([signal], { autoApprove: true, humanApproval: false });
-    assert.deepEqual(auto.required, [gates.signals[signal].gate]);
-    assert.equal(auto.allowed, false, `${signal}: auto approval must be refused`);
-    const human = evaluateRisk([signal], { humanApproval: true });
-    assert.equal(human.allowed, true, `${signal}: explicit human approval is required and sufficient`);
-  }
+  const auto = evaluateRisk(['budget'], { autoApprove: true, humanApproval: false });
+  assert.deepEqual(auto.required, ['risk-budget']);
+  assert.equal(auto.allowed, false, 'auto approval must be refused');
+  const human = evaluateRisk(['budget'], { humanApproval: true });
+  assert.equal(human.allowed, true, 'explicit human approval is required and sufficient');
 });
 
-test('a reversible production write still requires a human gate in preset delivery', () => {
-  assert.equal(evaluateRisk(['production_write'], { autoApprove: true }).allowed, true);
-  assert.equal(evaluateRisk(['production_write'], { humanApproval: true }).allowed, true);
-  assert.deepEqual(evaluateRisk(['production_write']).required, ['release_gate']);
+test('a reversible signal still reports its specialized gate', () => {
+  assert.deepEqual(evaluateRisk(['permission']).required, ['risk-permission']);
+  assert.equal(evaluateRisk(['permission'], { humanApproval: true }).allowed, true);
 });
 
 test('unknown signals fall back to unverified and block instead of silently passing', () => {
@@ -74,17 +68,17 @@ test('unknown signals fall back to unverified and block instead of silently pass
 });
 
 test('multiple signals require all their gates and the strongest irreversibility', () => {
-  const result = evaluateRisk(['production_write', 'data_loss'], { humanApproval: true });
-  assert.deepEqual(result.required, ['release_gate', 'irreversible_gate']);
+  const result = evaluateRisk(['permission', 'budget'], { humanApproval: true });
+  assert.deepEqual(result.required, ['risk-permission', 'risk-budget']);
   assert.equal(result.irreversible, true);
   assert.equal(result.allowed, true);
-  assert.equal(evaluateRisk(['production_write', 'data_loss'], { autoApprove: true }).allowed, false);
+  assert.equal(evaluateRisk(['permission', 'budget'], { autoApprove: true }).allowed, false);
 });
 
 test('rollback closes the entry but preserves spec, user copies and evidence', () => {
   const ok = rollbackDecision({ humanApproval: true });
   assert.equal(ok.allowed, true);
-  assert.equal(ok.gate, 'rollback_gate');
+  assert.deepEqual(ok.gates, gates.rollback.gates);
   assert.deepEqual(ok.preserves, ['spec', 'user_copies', 'evidence']);
   assert.deepEqual(gates.rollback.deletes, [], 'rollback deletes nothing');
   assert.equal(rollbackDecision({}).allowed, false, 'rollback itself is a human gate');
@@ -96,4 +90,10 @@ test('rollback refuses auto-merge and any deletion of spec or user copies', () =
     assert.equal(result.allowed, false);
     assert.match(result.reason, new RegExp(key));
   }
+});
+
+test('irreversible changes use a manual confirmation gate', () => {
+  assert.equal(gates.irreversible.gate, 'risk-irreversible-confirm');
+  assert.equal(gates.irreversible.mode, 'manual');
+  assert.equal(gates.irreversible.human, true);
 });

@@ -51,25 +51,25 @@ An additional full-suite run exposed a preview-test race: the preview becomes re
 ## PR16 preset delivery: evidence map and remaining gates
 
 > **Status on this worktree (baseline main e6565cb): all live gates are
-> intentionally disabled until PR09-15 is merged and deployed. The unit fixture
+> intentionally disabled until PR01-PR16 is merged and deployed. The unit fixture
 > suite (`e2e/unit/*.test.mjs`) validates the contract shape and can be run
 > safely in CI without a running deployment.**
 
-| Acceptance item | PR / source | Evidence path (after PR09-15) | Current status |
+| Acceptance item | PR / source | Evidence path (after PR01-PR16) | Current status |
 |-----------------|-------------|------------------------------|----------------|
-| Delivery combo node count & order | PR16 | `e2e/unit/preset-delivery-chain.test.mjs` – fixture 6/9/11 nodes with stage chains | ✅ fixture in this worktree |
+| Delivery combo node count & order | PR16 | `e2e/unit/preset-delivery-chain.test.mjs` – fixture small/complex/high_risk with 6/9/11 nodes and monotonic stage chains | ✅ fixture in this worktree |
 | MetricStage chain legality | PR16 | `e2e/unit/preset-delivery-chain.test.mjs` – ranks non-decreasing | ✅ fixture in this worktree |
 | OpenSpec hash stability | PR16 | `e2e/unit/openspec-change-hash.test.mjs` – same hash on reorder, change invalidates | ✅ fixture in this worktree |
-| High-risk four‑signal gate mapping | PR16 | `e2e/unit/preset-risk-gates.test.mjs` – four specialized gates, rollback preserves | ✅ fixture in this worktree |
-| Pre‑execution 10‑item / 4‑state check | PR16 | `e2e/unit/preset-precheck.test.mjs` – unverified never counted as supported | ✅ fixture in this worktree |
-| `-preset-action status / import` | PR09‑15 | scripts/`preset-upgrade-drill.sh` dry‑run (printed only) | ⬜ not yet executable |
-| `-preset-action rollback` | PR09‑15 | scripts/`preset-rollback-drill.sh` dry‑run (printed only) | ⬜ not yet executable |
-| Manual merge gate (human approval, no auto‑merge) | PR09‑15 | deployment.md – “Manual merge gate” section; live gate gated | ⬜ pending PR09‑15 |
-| Preset release tables 052/053/054 migrations | PR09‑15 | deployment.md – “Migrations 052/053/054” section; not on this branch | ⬜ pending PR09‑15 |
+| High-risk four‑signal gate mapping | PR16 | `e2e/unit/preset-risk-gates.test.mjs` – permission/migration/concurrency/budget gates, rollback preserves | ✅ fixture in this worktree |
+| Pre‑execution 10‑item / 4‑state check | PR16 | `e2e/unit/preset-precheck.test.mjs` – ten canonical keys, unverified never counted as supported | ✅ fixture in this worktree |
+| `-preset-action status / import` | PR01‑PR16 | scripts/`preset-upgrade-drill.sh` dry‑run (printed only) | ⬜ pending live gate |
+| `-preset-action rollback` | PR01‑PR16 | scripts/`preset-rollback-drill.sh` dry‑run (printed only) | ⬜ pending live gate |
+| Manual merge gate (human approval, no auto‑merge) | PR01‑PR16 | deployment.md – “Manual merge gate” section; live gate gated | ⬜ pending deployment |
+| Preset release tables 052/053 migrations | PR01‑PR16 | deployment.md – “Migrations 052/053” section | ⬜ pending deployment |
 
-### What remains after PR09‑15 merge
+### What remains after PR01‑PR16 merge
 
-Once PR09‑15 is merged and deployed, the remaining live checks are:
+Once PR01‑PR16 is merged and deployed, the remaining live checks are:
 
 1. **Preset release import** – dry‑run and `--apply` of `scripts/preset-upgrade-drill.sh` against a Compose‑based staging instance, verifying user‑copy integrity (git diff hash unchanged) and DB row consistency.
 2. **Preset release rollback** – dry‑run and `--apply` of `scripts/preset-rollback-drill.sh`, confirming spec/user copies/evidence survive and no `DELETE`/`DROP` occurred.

@@ -147,3 +147,27 @@ performed in code.
 ## 样例 seed
 
 `migrations/seed/004_high_risk_template.sql` 提供一个显式安装的高风险模板 `high-risk-gated-delivery`。它在 workflow 顶层声明四种 `riskSignals`，节点使用现有 `MetricStage`（`clarification`/`development`/`testing`/`none`），并在角色上挂载与 `SelectVerificationGates` 一致的门禁列表。应用启动不写种子数据，脚本使用 `INSERT IGNORE` 保留运维修改。
+
+---
+
+# 预设组合、预检、风险门与验证矩阵（PR04-PR07）
+
+`internal/preset` 是只读契约层，不写数据库。它把交付组合、执行前检查、风险门和验证矩阵放在同一处，REST 与后续 MCP 入口共用。
+
+## 八个只读组合
+
+`internal/preset/registry.go` 固定八个组合：`preset-small-change`（6 节点）、`preset-complex-requirement`（9 节点）、`preset-high-risk-change`（11 节点），以及 frontend/backend/design/repair/migration 五个同构 lane 变体。每个组合都带 `deliveryTier`、`presetRelease=sops-v1`、`presetVersion=1` 和 `readonlyTemplate=true`，采用组合只能复制到项目，不能原地修改。
+
+`GET /api/preset-combos` 返回 `{items:[...]}`，`GET /api/preset-combos/:id` 返回单个组合。未知组合返回 404。
+
+## 十项执行前检查
+
+`POST /api/preset-combos/preflight` 接受 `{comboId, items[], approvals[], config}`。十个 key 的顺序固定为 `pinned-binary`、`plugin`、`skills`、`agents`、`route-hook`、`models`、`openspec`、`credentials`、`budget`、`reviewer`。状态复用能力包四值：`supported`、`needs_approval`、`unverified`、`blocked`（`unsupported` 作为 `blocked` 的输入别名）。
+
+缺证据、未知状态、`blocked` 或未批准的 `needs_approval` 都会进入 `blockers`，`ready=false`。`v2-binary` 和 `permission` 作为旧 key 别名分别映射到 `pinned-binary` 和 `credentials`。前端仍可继续使用 `GET /api/preflight` 的主机能力矩阵；两个入口的 key 和状态词汇保持一致。
+
+## 风险信号与验证矩阵
+
+`internal/preset/risk.go` 固定四信号到四专用门：`permission→risk-permission`、`migration→risk-migration`、`concurrency→risk-concurrency`、`budget→risk-budget`。未知信号直接报错，不静默少门；`budget` 的失败策略是 `human`；不可逆变更只生成 `risk-irreversible-confirm` 人工门。
+
+`internal/preset/verify.go` 的 `EvaluateVerify` 汇总 pass/fail/unverified 行，并在以下任一条件成立时 `blockMerge=true`：失败或未验证行、代码 head 与评审 head 不一致、规格哈希与评审哈希不一致、缺独立评审、缺人工批准、验证矩阵为空。`GovernanceGate` 把阻断原因原样交给合并入口。

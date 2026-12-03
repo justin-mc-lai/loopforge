@@ -1,7 +1,7 @@
 // Unit / no deployment. Fixture-only contract checks for preset delivery.
-// The node chains and MetricStage rules below describe the shape PR09-15 will
-// implement; they do not call the API. Live coverage needs PR09-15 merged and
-// deployed before AGENTFLOW_E2E_PRESET_READY=1 is allowed.
+// The node chains below mirror internal/preset/registry.go and the shipped
+// preset seed templates: small/complex/high_risk, 6/9/11 nodes, one
+// independent review and a monotonic MetricStage chain.
 //   node --test e2e/unit/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,61 +9,68 @@ import assert from 'node:assert/strict';
 const ALLOWED_STAGES = ['clarification', 'development', 'testing', 'none'];
 const STAGE_RANK = { clarification: 0, development: 1, testing: 2, none: 3 };
 
-// Inline fixtures: three delivery combinations (6 / 9 / 11 nodes). Edges are
-// described by successor ids in execution order; `independentOf` is the future
-// field the independent review gate must carry.
+const ROLE = {
+  spec: 'preset-role-spec',
+  design: 'preset-role-design',
+  implement: 'preset-role-implement',
+  test: 'preset-role-test',
+  review: 'preset-role-review',
+  risk: 'preset-role-risk',
+};
+
+// Inline fixtures: three delivery combinations (6 / 9 / 11 nodes). The
+// independent review reads the spec and is checked against implement.
 const combos = {
-  lite: {
-    id: 'lite', nodeCount: 6,
+  small: {
+    id: 'preset-small-change', nodeCount: 6,
     nodes: [
-      { id: 'clarify', role: 'requirement', metricStage: 'clarification' },
-      { id: 'implement', role: 'developer', metricStage: 'development' },
-      { id: 'review', role: 'reviewer', metricStage: 'testing', independentOf: 'implement', contextSource: 'spec' },
-      { id: 'verify', role: 'tester', metricStage: 'testing' },
+      { id: 'spec', role: ROLE.spec, metricStage: 'clarification' },
+      { id: 'implement', role: ROLE.implement, metricStage: 'development' },
+      { id: 'test', role: ROLE.test, metricStage: 'testing' },
+      { id: 'review', role: ROLE.review, metricStage: 'testing', independentOf: 'implement', contextSource: 'spec' },
+      { id: 'mr', role: ROLE.implement, metricStage: 'testing' },
       { id: 'accept', type: 'approval', metricStage: 'none' },
-      { id: 'summary', role: 'delivery', metricStage: 'none' },
     ],
-    successors: ['implement', 'review', 'verify', 'accept', 'summary'],
+    successors: ['implement', 'test', 'review', 'mr', 'accept'],
   },
-  standard: {
-    id: 'standard', nodeCount: 9,
+  complex: {
+    id: 'preset-complex-requirement', nodeCount: 9,
     nodes: [
-      { id: 'clarify', role: 'requirement', metricStage: 'clarification' },
-      { id: 'plan', role: 'planner', metricStage: 'development' },
-      { id: 'implement', role: 'developer', metricStage: 'development' },
-      { id: 'review', role: 'reviewer', metricStage: 'testing', independentOf: 'implement', contextSource: 'spec' },
-      { id: 'unit-test', role: 'tester', metricStage: 'testing' },
-      { id: 'integration-test', role: 'tester', metricStage: 'testing' },
-      { id: 'verify', type: 'script', metricStage: 'testing' },
+      { id: 'explore', role: ROLE.design, metricStage: 'clarification' },
+      { id: 'design', role: ROLE.design, metricStage: 'clarification' },
+      { id: 'spec', role: ROLE.spec, metricStage: 'clarification' },
+      { id: 'spec-confirm', type: 'approval', metricStage: 'clarification' },
+      { id: 'implement', role: ROLE.implement, metricStage: 'development' },
+      { id: 'test', role: ROLE.test, metricStage: 'testing' },
+      { id: 'review', role: ROLE.review, metricStage: 'testing', independentOf: 'implement', contextSource: 'spec' },
+      { id: 'mr', role: ROLE.implement, metricStage: 'testing' },
       { id: 'accept', type: 'approval', metricStage: 'none' },
-      { id: 'summary', role: 'delivery', metricStage: 'none' },
     ],
-    successors: ['plan', 'implement', 'review', 'unit-test', 'integration-test', 'verify', 'accept', 'summary'],
+    successors: ['design', 'spec', 'spec-confirm', 'implement', 'test', 'review', 'mr', 'accept'],
   },
-  full: {
-    id: 'full', nodeCount: 11,
+  high_risk: {
+    id: 'preset-high-risk-change', nodeCount: 11,
     nodes: [
-      { id: 'clarify', role: 'requirement', metricStage: 'clarification' },
-      { id: 'plan', role: 'planner', metricStage: 'development' },
-      { id: 'design', role: 'designer', metricStage: 'development' },
-      { id: 'implement', role: 'developer', metricStage: 'development' },
-      { id: 'review', role: 'reviewer', metricStage: 'testing', independentOf: 'implement', contextSource: 'spec' },
-      { id: 'unit-test', role: 'tester', metricStage: 'testing' },
-      { id: 'integration-test', role: 'tester', metricStage: 'testing' },
-      { id: 'security-scan', type: 'script', metricStage: 'testing' },
-      { id: 'verify', type: 'script', metricStage: 'testing' },
+      { id: 'explore', role: ROLE.design, metricStage: 'clarification' },
+      { id: 'design', role: ROLE.design, metricStage: 'clarification' },
+      { id: 'spec', role: ROLE.spec, metricStage: 'clarification' },
+      { id: 'spec-confirm', type: 'approval', metricStage: 'clarification' },
+      { id: 'implement', role: ROLE.implement, metricStage: 'development' },
+      { id: 'test', role: ROLE.test, metricStage: 'testing' },
+      { id: 'review', role: ROLE.review, metricStage: 'testing', independentOf: 'implement', contextSource: 'spec' },
+      { id: 'mr', role: ROLE.implement, metricStage: 'testing' },
+      { id: 'risk-verify', role: ROLE.risk, metricStage: 'testing' },
+      { id: 'rollback-verify', role: ROLE.risk, metricStage: 'testing' },
       { id: 'accept', type: 'approval', metricStage: 'none' },
-      { id: 'summary', role: 'delivery', metricStage: 'none' },
     ],
-    successors: ['plan', 'design', 'implement', 'review', 'unit-test', 'integration-test', 'security-scan', 'verify', 'accept', 'summary'],
+    successors: ['design', 'spec', 'spec-confirm', 'implement', 'test', 'review', 'mr', 'risk-verify', 'rollback-verify', 'accept'],
   },
 };
 
 const orderedNodes = combo => [combo.nodes[0], ...combo.successors.map(id => combo.nodes.find(n => n.id === id))];
 
-// validateCombo mirrors the contract a preset release must satisfy before a
-// run may start. It is deliberately strict: unknown stages, a stage that goes
-// backwards, a missing independent review, or a count mismatch all fail.
+// validateCombo mirrors internal/flow.Validate. Unknown stages, a backwards
+// stage, a missing independent review or a count mismatch all fail.
 function validateCombo(combo) {
   const errors = [];
   if (combo.nodes.length !== combo.nodeCount) errors.push(`node count ${combo.nodes.length} != ${combo.nodeCount}`);
@@ -90,7 +97,6 @@ function validateCombo(combo) {
   else {
     if (review.independentOf !== 'implement') errors.push('review.independentOf must be implement');
     if (review.role && review.role === implement.role) errors.push('review must be a different role from implement');
-    if (review.agentId && review.agentId === implement.agentId) errors.push('review must use a different agent from implement');
     if (review.contextSource !== 'spec') errors.push('independent review must read the spec, not the implement output');
   }
 
@@ -121,17 +127,17 @@ test('MetricStage chains only move clarification -> development -> testing -> no
 });
 
 test('the contract rejects a mistyped stage and a backwards stage', () => {
-  const typo = structuredClone(combos.lite);
+  const typo = structuredClone(combos.small);
   typo.nodes[1].metricStage = 'develop';
   assert.match(validateCombo(typo).join('; '), /unsupported metricStage develop/);
 
-  const backwards = structuredClone(combos.lite);
-  backwards.nodes[3].metricStage = 'development'; // verify now follows testing review but claims development
+  const backwards = structuredClone(combos.small);
+  backwards.nodes[3].metricStage = 'development';
   assert.match(validateCombo(backwards).join('; '), /goes backwards/);
 });
 
 test('the contract rejects a review that is not independent of implement', () => {
-  const copy = structuredClone(combos.standard);
+  const copy = structuredClone(combos.complex);
   const review = copy.nodes.find(n => n.id === 'review');
   delete review.independentOf;
   review.role = copy.nodes.find(n => n.id === 'implement').role;

@@ -1,7 +1,7 @@
 # Preset release / upgrade / rollback drills
 
 > PR16 evidence record for the isolated `feat/p16-e2e-docs` worktree.
-> Live preset-delivery execution requires PR09-15 to be merged and deployed.
+> Live preset-delivery execution requires PR01-PR16 to be merged and deployed.
 > This document records the fixture contract, the drill scripts, and the
 > evidence shape. It does **not** claim a live preset release was executed in
 > this worktree.
@@ -10,10 +10,10 @@
 
 | Area | Coverage in this worktree | Live gate |
 | --- | --- | --- |
-| Preset delivery chains (6 / 9 / 11 nodes) | `e2e/unit/preset-delivery-chain.test.mjs` fixture contract | PR09-15 merged + deployed, `AGENTFLOW_E2E_PRESET_READY=1` |
-| OpenSpec change hash + invalidation | `e2e/unit/openspec-change-hash.test.mjs` fixture contract | PR09-15 merged + deployed |
-| High-risk signals / specialized gates / rollback | `e2e/unit/preset-risk-gates.test.mjs` fixture contract | PR09-15 merged + deployed |
-| Pre-execution 10-item / 4-state check | `e2e/unit/preset-precheck.test.mjs` fixture contract | PR09-15 merged + deployed |
+| Preset delivery chains (6 / 9 / 11 nodes) | `e2e/unit/preset-delivery-chain.test.mjs` fixture contract | PR01-PR16 merged + deployed, `AGENTFLOW_E2E_PRESET_READY=1` |
+| OpenSpec change hash + invalidation | `e2e/unit/openspec-change-hash.test.mjs` fixture contract | PR01-PR16 merged + deployed |
+| High-risk signals / specialized gates / rollback | `e2e/unit/preset-risk-gates.test.mjs` fixture contract | PR01-PR16 merged + deployed |
+| Pre-execution 10-item / 4-state check | `e2e/unit/preset-precheck.test.mjs` fixture contract | PR01-PR16 merged + deployed |
 | Compose/bootstrap upgrade / rollback | Script dry-run evidence below | Real staging/Compose environment |
 
 ## Unit fixture contract
@@ -27,7 +27,7 @@ node --test e2e/unit/preset-delivery-chain.test.mjs \
   e2e/unit/preset-precheck.test.mjs
 ```
 
-The fixtures lock these contracts before PR09-15 lands:
+The fixtures lock these contracts against the preset registry:
 
 - **Delivery combinations**: lite/standard/full expose 6/9/11 nodes. Every
   combination has an independent review node with `independentOf: "implement"`
@@ -41,21 +41,20 @@ The fixtures lock these contracts before PR09-15 lands:
   hash and invalidates stored confirmations. A stale confirmation cannot
   restart; only a reconfirmation for the new hash allows start.
 - **High-risk gates**: four signals map to four specialized human gates
-  (`production_write/release_gate`, `public_write/external_write_gate`,
-  `data_loss/irreversible_gate`, `credentials/credential_gate`). Irreversible
-  signals cannot be cleared by auto approval. Unknown signals fall back to
-  `unverified_gate` and block.
+  (`permission/risk-permission`, `migration/risk-migration`,
+  `concurrency/risk-concurrency`, `budget/risk-budget`). `budget` stops for a
+  human decision. Unknown signals fail closed instead of silently passing.
 - **Rollback gate**: rollback is a human gate. It preserves `spec`,
   `user_copies`, and `evidence`; it deletes nothing. `auto_merge`,
   `delete_spec`, and `delete_user_copies` are forbidden.
 - **Pre-execution check**: ten items, four states
-  (`supported`, `needs_approval`, `unverified`, `unsupported`). `unverified`
+  (`supported`, `needs_approval`, `unverified`, `blocked`). `unverified`
   is never counted as `supported`; it blocks start. `needs_approval` requires
   explicit human approval.
 
-## Live preset-delivery drills (blocked on PR09-15)
+## Live preset-delivery drills (blocked on PR01-PR16)
 
-Do not run these as "pass" evidence until PR09-15 is merged and deployed.
+Do not run these as "pass" evidence until PR01-PR16 is merged and deployed.
 When the preset API/CLI is available, the live drill should cover:
 
 1. **Lite/standard/full release**: create a preset release for each
@@ -73,7 +72,7 @@ When the preset API/CLI is available, the live drill should cover:
    `unverified` capability; verify start is blocked and `unverified` is not
    reported as supported.
 
-Suggested command shape (to be enabled by PR09-15):
+Suggested command shape (to be enabled by PR01-PR16):
 
 ```bash
 AGENTFLOW_E2E_PRESET_READY=1 \
@@ -144,7 +143,7 @@ the required gates and preserves/no-delete contract in
   new PR16 tests pass.
 - [x] `DRY_RUN=1 bash scripts/install.sh` produces no-write dry-run output.
 - [x] `DRY_RUN=1 bash scripts/dev.sh` produces no-write dry-run output.
-- [ ] Live preset API/CLI drill (blocked: PR09-15 not merged/deployed).
+- [ ] Live preset API/CLI drill (blocked: PR01-PR16 not merged/deployed).
 - [ ] Live Compose upgrade against a staging deployment (not run from isolated
   worktree).
 - [ ] Live rollback against a staging deployment (not run from isolated
