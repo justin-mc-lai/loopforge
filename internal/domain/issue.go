@@ -42,10 +42,6 @@ type Issue struct {
 	// stays the legacy single-repository field (kept in sync with the first
 	// entry for display and external sync).
 	RepositoryIDs []string `json:"repositoryIds,omitempty"`
-	// RepositoryIDs lists every repository the issue touches. RepositoryID
-	// stays the legacy single-repository field (kept in sync with the first
-	// entry for display and external sync).
-	RepositoryIDs []string `json:"repositoryIds,omitempty"`
 	// BaseBranch is the legacy API key for an existing work branch to continue.
 	// Empty creates a new work branch from the repository configured main branch.
 	BaseBranch string `json:"baseBranch,omitempty"`
