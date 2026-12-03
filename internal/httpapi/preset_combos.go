@@ -17,6 +17,7 @@ type presetHandlers struct {
 func registerPresetRoutes(g *gin.Engine, h *presetHandlers) {
 	g.GET("/api/preset-combos", h.list)
 	g.GET("/api/preset-combos/:id", h.get)
+	g.POST("/api/preset-combos/preflight", h.preflight)
 }
 
 func (h *presetHandlers) list(c *gin.Context) {
@@ -34,4 +35,17 @@ func (h *presetHandlers) get(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, combo)
+}
+
+func (h *presetHandlers) preflight(c *gin.Context) {
+	var input preset.PreflightInput
+	if !decode(c, &input) {
+		return
+	}
+	report, err := preset.EvaluatePreflight(input)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, report)
 }
