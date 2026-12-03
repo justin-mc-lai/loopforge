@@ -193,6 +193,9 @@ type WorkflowDefinition struct {
 	// SOPLane 是受控的角色链标签（产品/前端/后端/修复），一条需求上可并列多条。
 	// 和 MetricCategory 正交：category 回答「需求还是 Bug」，lane 回答「哪条角色链」。
 	SOPLane string `json:"sopLane,omitempty"`
+	// RiskSignals declares which high-risk verification gates this workflow requires.
+	// Gates are only generated for declared signals; undeclared signals produce no gates.
+	RiskSignals []RiskSignal `json:"riskSignals,omitempty"`
 	// DeliveryTier declares the preset risk tier of this template.
 	DeliveryTier DeliveryTier `json:"deliveryTier,omitempty"`
 	// PresetRelease and PresetVersion pin a preset template to a released set
