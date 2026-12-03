@@ -1,8 +1,10 @@
 # Preset delivery 验证记录
 
 日期：2026-12-03
-集成分支：`fix/p16-preset-evidence`（含 PR01-PR16）
-集成基线：`integration/preset-delivery-base` = `fdac08b`（本地 main + 编译修复）
+状态：PR01-PR16 已 fast-forward 合入 `main`（`25b00e2`），并部署到本机 Compose。
+部署镜像：`loopforge-platform:local`（源码构建，commit `25b00e2`）
+入口：`http://127.0.0.1:8090`
+集成基线：`integration/preset-delivery-base` = `fdac08b`
 PR07 栈顶：`41f0c98`
 
 ## 通过项
@@ -32,10 +34,38 @@ PR07 栈顶：`41f0c98`
 
 全量 `go test ./internal/httpapi` 与 `go test ./internal/engine` 的结果只包含上述失败；`internal/flow`、`internal/preset`、`internal/domain`、`internal/repo` 全绿。
 
+## 部署与 live 验收（2026-12-03）
+
+部署命令：
+
+```bash
+./start.sh dev
+```
+
+结果：`loopforge-platform:local` 构建成功，platform 容器 healthy；启动时应用了
+`migrations/seed/001-004`。preset release v1 显式导入成功：
+
+```text
+imported preset v1 v1 (6d3fa21c...): 1 package version(s)
+v1  1  6d3fa21c...  preset-core  1  11a4490f...  OK
+```
+
+live 检查（真实 API）：
+
+- `GET /api/preset-combos`：8 个只读组合，`preset-small-change` 6 节点。
+- `GET /api/preset-combos/preset-small-change`：200。
+- `POST /api/preset-combos/preflight`：十项 key；全 supported 时 `ready=true`；缺 `reviewer` 时 `ready=false` 且 blocker 为 `reviewer:unverified`。
+- `GET /api/workflows`：seed 模板 `preset-small-change`、`preset-complex-requirement`、`preset-high-risk-change`、`high-risk-gated-delivery` 均存在。
+- 仓库 SOP：两个仓库绑定同一 workflow，第二个返回 409；绑定中删除 workflow 返回 409；解绑后可删。
+- AI 员工：两个员工绑定同一 workflow，第二个返回 409；绑定中删除 workflow 返回 409；解绑后可删。
+- `AGENTFLOW_E2E_PRESET_READY=1 node --test e2e/api/76-preset-combos.test.mjs e2e/api/preset-delivery.test.mjs`：7 pass。
+- `node --test e2e/api/74-preset-base-coverage.test.mjs`：1 pass。
+
 ## 未验证 / gated
 
-- PR16 live 场景：`AGENTFLOW_E2E_PRESET_READY=1` 未开启，需合并部署后执行。
-- 真实升级/回退演练：需要 Compose/staging 环境；当前只有 dry-run 脚本与文档。
+- 完整模型执行链：本机部署未配置真实 executor 凭据，未启动会调用模型的 LOOP。
+- OpenSpec 真实 change 失效/重确认：live 测试当前是 skeleton，契约由单测覆盖。
+- 真实升级/回退演练：当前为本地 Compose 首次部署，未做旧实例升级与回退演练。
 - 浏览器端到端走查：未执行；前端单测通过。
 
 ## 路由覆盖
