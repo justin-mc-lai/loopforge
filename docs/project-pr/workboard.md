@@ -34,7 +34,7 @@
 | PR13 | 三种组合/六角色 | `feat/p13-preset-sops` | merged_local | domain/engine/repo tests + seed | 远端 PR #24 open；本地 main 已合并 |
 | PR14 | 高风险专项门 | `feat/p14-high-risk-gates` | merged_local | engine tests + seed | 远端 PR #25 open；本地 main 已合并 |
 | PR15 | 前端预置/预检 | `feat/p15-frontend` | merged_local | web node tests | 远端 PR #26 open；本地 main 已合并 |
-| PR16 | E2E/运维文档 | `fix/p16-preset-evidence`（stacked on PR07 + main） | ready_for_review · #34 | `node --test e2e/unit/preset-*.test.mjs` 21 pass；live gate 未开 | commits `48bcd5e`..`a9d43ab`；验证矩阵 `docs/testing/preset-delivery-verification.md`；PR #34；修正 fixture 为 small/complex/high_risk、四风险信号、十项预检；plan/workboard 同步 |
+| PR16 | E2E/运维文档 | `fix/p16-preset-evidence`（stacked on PR07 + main） | ready_for_review · #34 | `node --test e2e/unit/preset-*.test.mjs` 21 pass；live gate 未开 | commits `5b28773`..`e2776e0`；验证矩阵 `docs/testing/preset-delivery-verification.md`；PR #34；修正 fixture 为 small/complex/high_risk、四风险信号、十项预检；plan/workboard 同步 |
 
 ## 集成状态
 
