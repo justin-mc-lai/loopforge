@@ -664,3 +664,7 @@
 #mcpView .mcp-catalog-suggest b{color:var(--hui-text);font-size:13px;font-weight:500}
 #mcpView .mcp-catalog-suggest span{color:var(--hui-muted);font-size:12px}
 #mcpView .mcp-catalog-actions{display:flex;gap:8px;flex-wrap:wrap}
+#assetsView .asset-capability-identity{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--hui-muted)}
+#assetsView .asset-capability-identity>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#assetsView .asset-capability-identity svg{flex:none;width:13px;height:13px}
+#assetsView .asset-kv .asset-capability-identity{display:inline-flex}

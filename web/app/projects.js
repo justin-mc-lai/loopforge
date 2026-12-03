@@ -230,7 +230,7 @@ function projectAdminFormHTML(d,ctx){
       ${creating&&!Number(state.currentUser?.id)?paRow('项目 Owner','项目的默认责任人，创建后可在「项目成员」中调整。',userCombobox('ownerId',d.ownerId,'请选择项目 Owner'),{required:true}):''}
       ${paRow('默认 LOOP','用于新需求的默认流程；已关联 LOOP 的需求保留原绑定。',projectDefaultSOPField(d),{required:true})}
       ${paRow('默认代码仓库',repoDesc,`<select name="defaultRepositoryId" class="select" ${repos.length?'':'disabled'}><option value="">暂未绑定</option>${repoOptions}</select>`)}
-    </div>`);
+    </div>`)+(creating?'':(typeof preflightSectionHTML==='function'?preflightSectionHTML():''));
   const configured=!!(saved?.tapdWorkspaceId||saved?.tapdIterationId);
   const tapdPanel=(tapdIntegrationAvailable(saved)?paSection('TAPD 需求池','配置后可在需求页从 TAPD 导入需求，澄清结论会回写到 TAPD 单。',`<div class="pa-rows">
       ${paRow('Workspace ID','TAPD 项目 URL 中 /tapd_fe/ 后的数字。',`<input class="pa-input mono" name="tapdWorkspaceId" value="${escapeHTML(d.tapdWorkspaceId||'')}" placeholder="例如 20375341" spellcheck="false">`)}
@@ -277,6 +277,7 @@ function setProjectAdminTab(tab,opt={}){
   if(state.projectAdminDetailId==='new'&&tab!=='basic'){if(!opt.silent)toast('保存项目后可用','warn');return false}
   state.projectAdminTab=tab;
   $$('#projectAdminForm [data-pa-panel]').forEach(p=>p.hidden=p.dataset.paPanel!==tab);
+  if(tab==='basic'&&typeof renderPreflightPanel==='function')void renderPreflightPanel();
   syncProjectAdminTabs();
   if(!opt.silent&&activeViewName()==='projects'){const next=projectAdminHash(state.projectAdminDetailId,tab);if(location.hash!==next)history.replaceState(history.state,'',next)}
   return true;
@@ -403,6 +404,7 @@ function renderProjectDetail(opt={}){
     form.innerHTML=projectAdminFormHTML(state.projectDraft,{creating,custom:!!state.projectIdentCustom,repos,saved});
     form.dataset.projectFor=id;form.dataset.mode=mode;
     bindProjectAdminForm(form);bindUserSearches(form);
+    if(typeof renderPreflightPanel==='function'&&state.projectAdminTab==='basic')void renderPreflightPanel();
   }
   syncProjectIdentity();renderProjectAdminHead();
   if(!creating)loadProjectJoinRequests();

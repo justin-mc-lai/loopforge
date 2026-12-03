@@ -31,6 +31,19 @@ function assetStatusHTML(a){
   if(!catalogOwned(a.projectId))return `<span class="asset-status is-from"><i></i>来自 ${assetProjectNameHTML(a)}</span>`;
   return `<span class="asset-status ${a.shared?'is-on':''}"><i></i>${a.shared?'已共享':'未共享'}</span>`;
 }
+function assetCapabilitySource(a){const s=a?.source;return s&&typeof s==='object'&&s.provider!=='skillhub'?s:null}
+function assetCapabilityTemplateReadonly(a){return !!(a?.readonlyTemplate||a?.templateReadOnly||a?.readOnlyTemplate)}
+function assetCapabilitySourceText(a){const src=assetCapabilitySource(a);if(!src)return '';return [src.provider,src.repo,src.commit?String(src.commit).slice(0,8):''].filter(v=>v&&String(v).trim()).join(' · ')}
+function assetCapabilityIdentityHTML(a){
+  const source=assetCapabilitySourceText(a),readonly=assetCapabilityTemplateReadonly(a),version=Number(a?.latestVersion)||0;
+  if(!source&&!version&&!readonly)return '';
+  return `<span class="asset-capability-identity">${source?`${huiIcon('layers')}<span>${escapeHTML(source)}</span>`:''}${version?`<span class="hui-badge" data-tone="accent" data-size="sm"><span class="hui-badge-label">v${version}</span></span>`:''}${readonly?`<span class="hui-badge" data-tone="muted" data-size="sm"><span class="hui-badge-label">只读模板</span></span>`:''}</span>`;
+}
+function assetCapabilitySourceRowsHTML(a){
+  const source=assetCapabilitySourceText(a),version=Number(a?.latestVersion)||0;
+  if(!source&&!version&&!assetCapabilityTemplateReadonly(a))return '';
+  return `${source?`<dt>来源</dt><dd>${escapeHTML(source)}</dd>`:''}${version?`<dt>版本</dt><dd>v${version}</dd>`:''}${assetCapabilityTemplateReadonly(a)?'<dt>身份</dt><dd>只读模板</dd>':''}`;
+}
 function assetMetaHTML(a){
   const item=(icon,text)=>`<span>${huiIcon(icon)}${escapeHTML(text)}</span>`;const meta=[];
   if(state.assetType==='rules'){meta.push(item('priority-bolt',`优先级 ${a.priority||0}`));if(a.global){const bound=(a.workflowIds||[]).length;meta.push(item('globe',bound?`全局 · ${bound} 个 LOOP`:'全局'))}}
@@ -43,6 +56,8 @@ function assetMetaHTML(a){
     const driver=sandboxDriverOption(a.driver);meta.push(item('server',sandboxDriverLabel(driver)));
     if(driver==='docker'&&a.dockerfile?.content){const lines=a.dockerfile.content.trimEnd().split('\n').length;meta.push(item('layers',lfT(`Dockerfile ${lines} 行`,`Dockerfile · ${lines} ${lines===1?'line':'lines'}`)))}
   }
+  const identity=assetCapabilityIdentityHTML(a);
+  if(identity)meta.push(identity);
   const refs=assetReferenceNames(a).length;
   meta.push(item(assetRefIconName(),refs?lfT(`${refs} 个${assetRefKindLabel()}引用`,`Used by ${refs} ${assetRefKindLabelEn(refs)}`):'未被引用'));
   return meta.join('');
@@ -64,6 +79,7 @@ function renderAssetGrid(){
   const items=assetFilteredItems();
   const count=$('#assetCount');if(count)count.innerHTML=`${escapeHTML(lfT(`${scope==='shared'?'共享':'本项目'}${assetKindLabel()}`,scope==='shared'?`Shared ${assetKindLabelEn(true)}`:`${assetKindLabelEn(true).replace(/^./,c=>c.toUpperCase())} in this project`))}<b>${items.length}</b>`;
   list.innerHTML=items.map(assetCardHTML).join('')||assetGridEmptyHTML();
+  globalThis.AgentFlowHarnessIcons?.hydrate?.(list);
   const emptyAction=list.querySelector('[data-empty-new]');
   if($('#newAsset'))$('#newAsset').hidden=scope!=='project'||!!emptyAction;
   emptyAction?.addEventListener('click',()=>openAssetDetail('__new__'));
@@ -108,13 +124,14 @@ function assetCurrent(){
   return assetFindVisible(state.selectedAsset)?.asset||null;
 }
 function assetDetailHeadHTML(a,{creating=false,dirty=false}={}){
-  const kind=assetKindLabel(),copy=assetPageCopy(),readonly=!creating&&!catalogOwned(a.projectId);
+  const kind=assetKindLabel(),copy=assetPageCopy(),readonly=!creating&&!catalogOwned(a.projectId),templateReadonly=assetCapabilityTemplateReadonly(a);
   const badge=creating?'':readonly?`<span class="asset-badge is-from">来自 ${assetProjectNameHTML(a)}</span>`:`<span class="asset-badge ${a.shared?'is-on':''}">${a.shared?'已共享':'未共享'}</span>`;
   const title=creating?`新建${kind}`:(a.name||a.id);
   const desc=creating?`填写标识和名称后创建${state.assetType==='skills'?'，创建后即可上传文件':''}。`:(a.description||'暂无说明');
   let actions;
   if(creating)actions=`<button type="button" class="button" data-asset-cancel>取消</button><button type="submit" form="assetForm" class="button primary" data-asset-save>${huiIcon('plus')}创建${escapeHTML(kind)}</button>`;
   else if(readonly)actions=`<span class="asset-badge is-ro">${huiIcon('lock')}只读 · 可直接在本项目使用</span>`;
+  else if(templateReadonly)actions=`<span class="asset-badge is-ro">只读模板</span>`;
   else{
     const blocked=assetDeleteBlocked(a);
     actions=`<span class="asset-dirty" data-asset-dirty ${dirty?'':'hidden'}><i></i>未保存</span>`+
@@ -132,6 +149,7 @@ function renderAssetDetailHead(a){
   const head=$('#assetDetailHead');if(!head)return;
   closeAssetMenu();
   head.innerHTML=assetDetailHeadHTML(a,{creating,dirty:!!state.assetDirty});
+  globalThis.AgentFlowHarnessIcons?.hydrate?.(head);
   $$('#assetDetailPane [data-asset-back], #assetDetailPane [data-asset-cancel]').forEach(el=>el.onclick=e=>{e.preventDefault();closeAssetDetail()});
   const share=head.querySelector('[data-asset-share]');if(share)share.onclick=()=>toggleAssetShare(a.id);
   const more=$('#assetMoreBtn');if(more)more.onclick=e=>{e.stopPropagation();$('#assetMoreMenu')?.classList.contains('is-open')?closeAssetMenu(true):openAssetMenu()};
@@ -181,7 +199,7 @@ function assetSkillSourceActionHTML(a){
 }
 function assetOverviewCardHTML(a){
   const readonly=!catalogOwned(a.projectId);
-  return `<h4>概览</h4><dl class="asset-kv"><dt>归属</dt><dd>${readonly?assetProjectNameHTML(a):'本项目'}</dd><dt>共享</dt><dd>${readonly?'其他项目共享':a.shared?'已共享':'未共享'}</dd>${assetIsBuiltin(a)?'<dt>类型</dt><dd>内置</dd>':''}${assetSkillSourceRowsHTML(a)}</dl>${assetSkillSourceActionHTML(a)}`;
+  return `<h4>概览</h4><dl class="asset-kv"><dt>归属</dt><dd>${readonly?assetProjectNameHTML(a):'本项目'}</dd><dt>共享</dt><dd>${readonly?'其他项目共享':a.shared?'已共享':'未共享'}</dd>${assetIsBuiltin(a)?'<dt>类型</dt><dd>内置</dd>':''}${assetCapabilitySourceRowsHTML(a)}${assetSkillSourceRowsHTML(a)}</dl>${assetSkillSourceActionHTML(a)}`;
 }
 function bindAssetSourceActions(a){
   const card=$('#assetForm [data-asset-overview]');if(!card||!assetSkillSource(a))return;
@@ -190,7 +208,7 @@ function bindAssetSourceActions(a){
 }
 function refreshAssetAside(a){
   const refs=$('#assetForm [data-asset-refs]');if(refs)refs.innerHTML=assetRefsCardHTML(a);
-  const overview=$('#assetForm [data-asset-overview]');if(overview){overview.innerHTML=assetOverviewCardHTML(a);bindAssetSourceActions(a)}
+  const overview=$('#assetForm [data-asset-overview]');if(overview){overview.innerHTML=assetOverviewCardHTML(a);globalThis.AgentFlowHarnessIcons?.hydrate?.(overview);bindAssetSourceActions(a)}
   if(state.assetType==='skills'){refreshSkillFileTree();const summary=$('#assetForm [data-skill-summary]');if(summary)summary.innerHTML=skillFileSummary(a)}
 }
 function renderAssetDetail({force=false}={}){
