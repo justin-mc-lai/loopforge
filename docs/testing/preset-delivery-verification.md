@@ -1,8 +1,8 @@
 # Preset delivery 验证记录
 
 日期：2026-12-03
-状态：PR01-PR16 已 fast-forward 合入 `main`（`25b00e2`），并部署到本机 Compose。
-部署镜像：`loopforge-platform:local`（源码构建，commit `25b00e2`）
+状态：PR01-PR16 已 fast-forward 合入 `main`（`25b00e2`），pstack/OpenSpec 默认安装随后合入 `8abbcd37`；当前部署到本机 Compose。
+部署镜像：`loopforge-platform:local`（源码构建，commit `8abbcd37`）
 入口：`http://127.0.0.1:8090`
 集成基线：`integration/preset-delivery-base` = `fdac08b`
 PR07 栈顶：`41f0c98`

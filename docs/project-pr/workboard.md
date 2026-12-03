@@ -60,7 +60,7 @@
 
 1. **规格基线**：用户已接受重建版 `docs/preset-delivery/00-spec/plan.md`。
 2. **命名与信号**：按重建版执行 small/complex/high_risk 与 permission/migration/concurrency/budget；原 fixture 的 lite/standard/full 口径未采用。
-3. **合并**：PR01-PR16 以 fast-forward 合入 main `25b00e2`；PR #27-#34 已关闭，PR #20 已关闭，PR #21-#26 已随 main 关闭。
+3. **合并**：PR01-PR16 以 fast-forward 合入 main `25b00e2`，pstack/OpenSpec 默认安装随后合入 `8abbcd37`；PR #27-#34 已关闭，PR #20 已关闭，PR #21-#26 已随 main 关闭。
 4. **部署**：本机 Compose `./start.sh dev` 部署成功；preset release v1 已显式导入，integrity `OK`。
 5. **仍开放**：真实 GitHub MR、OpenSpec live 失效/重确认、旧实例升级/回退演练、浏览器走查；需要 staging/远端仓库环境。
 
