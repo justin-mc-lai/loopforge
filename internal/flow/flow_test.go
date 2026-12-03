@@ -29,7 +29,8 @@ func liteFlow() Flow {
 
 func TestFlowNormalize(t *testing.T) {
 	f := Flow{
-		ID: "  preset-lite  ",
+		ID:          "  preset-lite  ",
+		RiskSignals: []domain.RiskSignal{" permission ", "permission", "migration"},
 		Nodes: []Node{
 			{ID: " clarify ", Script: "echo clarify"},
 			{ID: "accept", Prompt: "确认"},
@@ -51,6 +52,9 @@ func TestFlowNormalize(t *testing.T) {
 	}
 	if len(got.Edges) != 1 || got.Edges[0].When != "success" {
 		t.Fatalf("edges = %+v", got.Edges)
+	}
+	if len(got.RiskSignals) != 2 || got.RiskSignals[0] != domain.RiskSignalPermission {
+		t.Fatalf("risk signals = %+v", got.RiskSignals)
 	}
 }
 
@@ -102,6 +106,12 @@ func TestFlowValidate(t *testing.T) {
 	if err := Validate(typo); err == nil || !strings.Contains(err.Error(), "metricStage") {
 		t.Fatalf("typo stage error = %v", err)
 	}
+
+	wrongContext := liteFlow()
+	wrongContext.Nodes[2].ContextSource = "implementation"
+	if err := Validate(wrongContext); err == nil || !strings.Contains(err.Error(), "contextSource") {
+		t.Fatalf("wrong review context error = %v", err)
+	}
 }
 
 func TestFlowValidateLoopBodyAllowsGovernance(t *testing.T) {
@@ -151,6 +161,9 @@ func TestFlowToWorkflow(t *testing.T) {
 	}
 	if len(wf.Nodes) != 4 || wf.Nodes[3].Type != "approval" || wf.Nodes[3].TaskPrompt != "确认验收" {
 		t.Fatalf("nodes = %+v", wf.Nodes)
+	}
+	if wf.Nodes[0].AgentID != "requirement" || wf.Nodes[1].AgentID != "developer" {
+		t.Fatalf("role must map to agent id: %+v", wf.Nodes[:2])
 	}
 	if len(wf.Edges) != 3 || wf.Edges[0].When != "success" {
 		t.Fatalf("edges = %+v", wf.Edges)

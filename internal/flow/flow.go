@@ -63,6 +63,14 @@ func Normalize(f Flow) Flow {
 	f.Name = strings.TrimSpace(f.Name)
 	f.Entry = strings.TrimSpace(f.Entry)
 	f.PresetRelease = strings.TrimSpace(f.PresetRelease)
+	signals := make(domain.RiskSignals, 0, len(f.RiskSignals))
+	for _, signal := range f.RiskSignals {
+		trimmed := domain.RiskSignal(strings.TrimSpace(string(signal)))
+		if trimmed != "" {
+			signals = append(signals, trimmed)
+		}
+	}
+	f.RiskSignals = signals.Unique()
 	f.Nodes = append([]Node(nil), f.Nodes...)
 	for i := range f.Nodes {
 		node := &f.Nodes[i]
@@ -202,6 +210,7 @@ func Topo(f Flow) ([]string, error) {
 				queue = append(queue, target)
 			}
 		}
+		sort.SliceStable(queue, func(i, j int) bool { return indexOf(orderHint, queue[i]) < indexOf(orderHint, queue[j]) })
 	}
 	if len(order) != len(nodes) {
 		return nil, errors.New("flow must be a DAG")
@@ -287,6 +296,9 @@ func validateNode(node Node, nodes map[string]Node) error {
 			reviewed, ok := nodes[node.IndependentOf]
 			if !ok || reviewed.Kind != domain.NodeKindAgent {
 				return fmt.Errorf("node %q independentOf %q must reference an agent node", node.ID, node.IndependentOf)
+			}
+			if node.ContextSource != "spec" {
+				return fmt.Errorf("node %q must read contextSource %q, got %q", node.ID, "spec", node.ContextSource)
 			}
 			if node.Role == reviewed.Role && node.AgentID == reviewed.AgentID &&
 				node.ExecutorID == reviewed.ExecutorID && node.Model == reviewed.Model {
@@ -392,6 +404,9 @@ func ToWorkflow(f Flow, sandboxProfileID string) (domain.WorkflowDefinition, err
 			stored.Type = "approval"
 			stored.TaskPrompt = node.Prompt
 		case domain.NodeKindAgent:
+			if stored.AgentID == "" {
+				stored.AgentID = node.Role
+			}
 			stored.NodePrompt = node.Prompt
 		}
 		if stored.Type == "script" && stored.ScriptLanguage == "" {
