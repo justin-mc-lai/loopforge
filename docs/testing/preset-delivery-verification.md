@@ -13,7 +13,7 @@ PR07 栈顶：`8a28216`
 | `go vet ./internal/flow ./internal/preset ./internal/domain ./internal/repo ./internal/httpapi` | pass |
 | `go test ./internal/flow ./internal/preset ./internal/domain ./internal/repo` | pass |
 | `go test ./internal/httpapi -run 'TestPreset|TestPreflight|TestCatalog|TestAgent|TestRepository'` | pass |
-| `go test ./internal/engine -run 'TestHighRisk|TestReviewIndependence|TestSelectVerification'` | pass |
+| `go test ./internal/engine -run 'TestApplyRiskSignalGates|TestHighRisk|TestReviewIndependence|TestSelectVerification'` | pass |
 | `go test ./internal/managedcli ./internal/runner` | pass |
 | `node --test e2e/unit/preset-delivery-chain.test.mjs e2e/unit/openspec-change-hash.test.mjs e2e/unit/preset-risk-gates.test.mjs e2e/unit/preset-precheck.test.mjs` | 21 pass |
 | `node --test web/app/preflight.test.mjs` | 5 pass |
