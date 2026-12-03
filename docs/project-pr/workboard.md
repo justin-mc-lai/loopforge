@@ -25,7 +25,7 @@
 | PR04 | preset-combo registry | `feat/p04-preset-registry`（stacked） | ready_for_review · #30 | `go test ./internal/preset -run TestPresetRegistry` 5 pass；HTTP 2 pass | commit `47476df`；PR #30；8 个只读组合、`GET /api/preset-combos` |
 | PR05 | preflight 预检 | `feat/p05-preset-preflight`（stacked） | ready_for_review · #31 | `go test ./internal/preset -run TestPreflight` 6 pass；HTTP pass | commit `bbfaf15`；PR #31；十项 key、四状态、`POST /api/preset-combos/preflight` |
 | PR06 | risk signals & gates | `feat/p06-risk-gates`（stacked） | ready_for_review · #32 | `go test ./internal/preset -run TestRisk` 6 pass | commit `983c7b7`；PR #32；四信号四专用门、unknown fail closed |
-| PR07 | verify matrix & scorecard | `feat/p07-verify-scorecard`（stacked） | ready_for_review · #33 | `go test ./internal/preset -run TestVerify` 5 pass | commit `8a28216`；PR #33；BlockMerge + GovernanceGate |
+| PR07 | verify matrix & scorecard | `feat/p07-verify-scorecard`（stacked） | ready_for_review · #33 | `go test ./internal/preset -run TestVerify` 6 pass | commit `8a28216`；PR #33；BlockMerge + GovernanceGate |
 | PR08 | capability package | `feat/p08-capability-package` | merged_local | 相关 domain/repo/httpapi/runtime 测试 | 远端 PR #17 已 merged |
 | PR09 | OpenSpec 绑定 | `feat/p09-openspec-binding` | merged_local | domain/runtime/engine + e2e unit | 远端 PR #21 open；本地 main 已合并 |
 | PR10 | preset release | `feat/p10-preset-release` | merged_local | domain/repo/cmd + docs | 远端 PR #22 open；本地 main 已合并 |

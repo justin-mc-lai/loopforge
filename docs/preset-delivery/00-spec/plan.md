@@ -112,7 +112,7 @@ fixture 与文档，使其与 PR13/PR14 的真实契约一致。合并顺序与�
 - [x] 文件：`internal/preset/verify.go`、`internal/preset/verify_test.go`
 - [x] 变更：`EvaluateVerify` 汇总 pass/fail/unverified；代码 head、规格哈希、独立评审、人工批准、空矩阵任一不满足即 `BlockMerge`；`GovernanceGate` 返回合并阻断原因。
 - [x] 结果：合并入口拿到单一 scorecard，不能只看测试绿。
-- [x] 验证 unit：`go test ./internal/preset -run TestVerify`（5 个测试）。
+- [x] 验证 unit：`go test ./internal/preset -run TestVerify`（6 个测试）。
 - [ ] 验证 live：n/a — 纯决策函数。
 - [ ] 验证 perf：n/a。
 
