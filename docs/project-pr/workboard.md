@@ -49,9 +49,10 @@
 
 1. **原始规格缺失（阻塞语义确认）**：`docs/preset-delivery/00-spec/plan.md` 在工作区不存在，也无 git 对象可恢复。当前 plan 为重建版，已记录来源；请确认是否接受为后续基线。
 2. **PR01-PR07 合并顺序与 base 策略**：当前为栈式（每个 PR base 为前一个）；建议按 PR01→PR07 review/merge。若要求每个 PR 直接基于 main，需要重新 rebase 并解决依赖。
-3. **PR09-PR15 部署时机**：PR16 live gate 需要部署后设置 `AGENTFLOW_E2E_PRESET_READY=1`；本轮不执行 live。
-4. **PR08-PR16 远端 PR 状态**：远端 PR #20-#26 仍为 open，但本地 main 已合并其分支；是否关闭远端 PR、以本地合并为准，或重新推送本地 main，需要决定。
-5. **PR16 live 证据**：干净 Linux 沙箱、升级/回退演练需要真实部署；本轮只交付 gated skeleton 与 dry-run 证据。
+3. **PR13/PR14 命名与原始 fixture 的差异**：已合入实现使用 small/complex/high_risk 与 permission/migration/concurrency/budget；原始 PR16 fixture 曾使用 lite/standard/full 与 production_write/public_write/data_loss/credentials。本轮选择以已合入实现为准并更新 fixture。若丢失的 plan.md 明确要求前者，需要改回实现并重跑 PR13/PR14/PR16。
+4. **PR09-PR15 部署时机**：PR16 live gate 需要部署后设置 `AGENTFLOW_E2E_PRESET_READY=1`；本轮不执行 live。
+5. **PR08-PR16 远端 PR 状态**：远端 PR #20-#26 仍为 open，但本地 main 已合并其分支；是否关闭远端 PR、以本地合并为准，或重新推送本地 main，需要决定。
+6. **PR16 live 证据**：干净 Linux 沙箱、升级/回退演练需要真实部署；本轮只交付 gated skeleton 与 dry-run 证据。
 
 ## 复现命令
 
