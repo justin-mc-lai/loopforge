@@ -39,12 +39,12 @@
 
 ## 集成状态
 
-- main：`25b00e2`，已含 PR01-PR16。部署镜像 `loopforge-platform:local` 来自该提交，platform 容器 healthy，入口 `http://127.0.0.1:8090`。
+- main：`8abbcd37`，已含 PR01-PR16 与 pstack/OpenSpec 默认安装。部署镜像 `loopforge-platform:local` 来自该提交，platform 容器 healthy，入口 `http://127.0.0.1:8090`。
 - 已修正：合并 PR13 产生的 `domain.Issue.RepositoryIDs` 重复声明，`go build ./...` 通过。
 - 已验证：PR01-PR07 栈顶（`feat/p07-verify-scorecard`）上 `go test ./internal/flow ./internal/preset ./internal/domain ./internal/repo` 全绿；`go test ./internal/httpapi` 仅剩两个基线环境失败（`TestInstallCLIPutsOpenCodeOnTheConversationPath`、`TestBrowserStreamPushesFramesAndRunsCommands`），在本地 main 上同样失败。
 - 已验证：`node --test e2e/unit/preset-*.test.mjs` 21 pass。
-- 已验证 live（API/seed 级）：8 个组合、十项预检、seed 003/004、仓库 SOP 409、员工绑定 409、绑定 workflow 删除 409、preset release v1 导入 integrity OK；gated e2e 7 pass。
-- 未验证：完整模型执行链（未配置 executor 凭据）、OpenSpec 真实 change 失效/重确认、旧实例升级/回退演练、浏览器走查。
+- 已验证 live：8 个组合、十项预检、seed 003/004、仓库 SOP/员工绑定 409、preset release v2 pstack integrity OK；低风险真实模型 6 节点全 succeeded；高风险 migration 样例仅跑 risk-migration + rollback 人工门，全节点 succeeded。
+- 未验证：真实 GitHub MR（本次无仓库）、OpenSpec 真实 change 失效/重确认、旧实例升级/回退演练、浏览器走查。
 
 ## Post-PR16：pstack + OpenSpec 默认安装
 
@@ -62,7 +62,7 @@
 2. **命名与信号**：按重建版执行 small/complex/high_risk 与 permission/migration/concurrency/budget；原 fixture 的 lite/standard/full 口径未采用。
 3. **合并**：PR01-PR16 以 fast-forward 合入 main `25b00e2`；PR #27-#34 已关闭，PR #20 已关闭，PR #21-#26 已随 main 关闭。
 4. **部署**：本机 Compose `./start.sh dev` 部署成功；preset release v1 已显式导入，integrity `OK`。
-5. **仍开放**：完整模型 LOOP、OpenSpec live 失效/重确认、旧实例升级/回退演练、浏览器走查；需要真实 executor 凭据与 staging 环境。
+5. **仍开放**：真实 GitHub MR、OpenSpec live 失效/重确认、旧实例升级/回退演练、浏览器走查；需要 staging/远端仓库环境。
 
 ## 复现命令
 
