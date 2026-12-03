@@ -17,6 +17,7 @@ type Operation struct {
 func PublicOperations() []Operation {
 	return []Operation{
 		{Name: "health_get", Description: "Check LoopForge service health", Method: "GET", Path: "/api/health", ReadOnly: true},
+		{Name: "preflight_check", Description: "Evaluate the ten host-capability preflight checks for an issue and repository. Query: issueId, repositoryId (either is enough; repositoryId is inferred from the issue when omitted). Returns supported/blocked/needs_approval/unverified for pinned-binary, plugin, skills, agents, route-hook, models, openspec, credentials, budget and reviewer.", Method: "GET", Path: "/api/preflight", ReadOnly: true},
 		{Name: "capabilities_get", Description: "List public API and MCP operations", Method: "GET", Path: "/api/capabilities", ReadOnly: true},
 		{Name: "openapi_get", Description: "Read the LoopForge OpenAPI 3.1 contract", Method: "GET", Path: "/api/openapi.yaml", ReadOnly: true},
 		{Name: "bootstrap_get", Description: "Get the Studio bootstrap catalog", Method: "GET", Path: "/api/bootstrap", ReadOnly: true},

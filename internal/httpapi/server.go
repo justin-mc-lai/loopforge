@@ -102,6 +102,7 @@ type Server struct {
 	know            *knowledgeHandlers // knowledge.go / knowledge_proxy.go
 	evolution       *evolutionHandlers // evolution.go / evolution_jobs.go
 	capabilityPkgs  *capabilityPackagesHandlers
+	preflight       *preflightHandlers // preflight.go
 }
 
 func New(s *repo.Store, e *engine.Engine, syncSvc *tracker.Service, basicUser, basicPass string) *gin.Engine {
@@ -194,6 +195,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		know:            &knowledgeHandlers{deps: d, svc: knowledgeSvc, exec: knowledgeExec, legacy: knowledge.NewLegacyService(s, randomID), activity: &knowledgeActivityLog{}},
 		evolution:       newEvolutionHandlers(d),
 		capabilityPkgs:  &capabilityPackagesHandlers{deps: d},
+		preflight:       &preflightHandlers{deps: d},
 	}
 	e.WorkspaceActive = func(run domain.Run) bool { return api.runs.terminals.HasRunScope(run.ID) }
 	e.ResolveGitCommitIdentity = func(ctx context.Context, _ int64, cred domain.GitHTTPCredentialSecret) (string, string) {
@@ -576,6 +578,9 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 
 	// --- capability packages（pstack 包清单与完整性）---
 	registerCapabilityPackageRoutes(g, api.capabilityPkgs)
+
+	// --- preflight（主机能力矩阵）---
+	registerPreflightRoutes(g, api.preflight)
 
 	// --- knowledge connectors (per-user read-only sources) ---
 	g.GET("/api/knowledge/connector-types", api.know.connectorTypes)

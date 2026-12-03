@@ -1138,6 +1138,47 @@ paths:
                       stdioCommand: {type: string}
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/preflight:
+    get:
+      tags: [System]
+      operationId: getPreflight
+      summary: Evaluate host-capability preflight checks
+      description: |
+        Returns ten checks for the given issue and repository. Status is one of
+        supported, blocked, needs_approval or unverified; unknown facts never
+        default to supported. Keys: pinned-binary, plugin, skills, agents,
+        route-hook, models, openspec, credentials, budget, reviewer.
+      parameters:
+        - name: issueId
+          in: query
+          required: false
+          description: Issue to check; its first repository is used when repositoryId is omitted.
+          schema: {type: string}
+        - name: repositoryId
+          in: query
+          required: false
+          description: Repository to check; required when the issue has no repository.
+          schema: {type: string}
+      responses:
+        "200":
+          description: Preflight check results
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  issueId: {type: string}
+                  repositoryId: {type: string}
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/PreflightItem"}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/openapi.yaml:
     get:
       tags: [System]
@@ -5293,6 +5334,23 @@ components:
             items:
               $ref: "#/components/schemas/ScheduleJob"
   schemas:
+    PreflightItem:
+      type: object
+      required: [key, status]
+      properties:
+        key:
+          type: string
+          enum: [pinned-binary, plugin, skills, agents, route-hook, models, openspec, credentials, budget, reviewer]
+          description: Stable identifier of the host-capability check.
+        status:
+          type: string
+          enum: [supported, blocked, needs_approval, unverified]
+          description: supported means verified ready; blocked carries a concrete reason; needs_approval awaits human sign-off; unverified means missing evidence.
+        reason: {type: string, description: Chinese explanation; required for blocked and present when a check is not supported.}
+        evidence:
+          type: object
+          additionalProperties: {type: string}
+          description: Flat fact map that produced the status.
     NotificationBotInput:
       type: object
       required: [name, botId]
