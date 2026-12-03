@@ -122,9 +122,13 @@ func materializeInvocationForDriver(workspace, invocationID string, ex domain.Ex
 		compiled.CapabilityRoot = filepath.ToSlash(capabilityRel)
 		pluginDir := filepath.Join(capabilityRoot, "opencode")
 		if info, statErr := os.Stat(pluginDir); statErr == nil && info.IsDir() {
-			// The private HOME and the workspace are mounted at the same
-			// absolute path in Docker, so this path is valid for the CLI.
-			compiled.PluginPaths = append(compiled.PluginPaths, filepath.ToSlash(pluginDir))
+			pluginPath := filepath.ToSlash(pluginDir)
+			if driver == "docker" {
+				// The Docker sandbox mounts the run workspace at /workspace;
+				// the host path is not visible inside the container.
+				pluginPath = filepath.ToSlash(filepath.Join("/workspace", capabilityRel, "opencode"))
+			}
+			compiled.PluginPaths = append(compiled.PluginPaths, pluginPath)
 		}
 	}
 	for _, kind := range []string{"skills", "rules", "mcp"} {

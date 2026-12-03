@@ -76,3 +76,18 @@ func TestApplyAgentCLICredentialOpenCodeUsesFirstModelWhenUnset(t *testing.T) {
 		t.Fatalf("default model not selected: %s", content)
 	}
 }
+
+func TestDockerMaterializationUsesGuestPluginPath(t *testing.T) {
+	version, files := capabilityRuntimeFixture(t)
+	workspace := t.TempDir()
+	compiled, err := materializeInvocationForDriver(workspace, "docker-capability", domain.ExecutorDefinition{Kind: "opencode"},
+		domain.AgentDefinition{ID: "pstack-role", Name: "role"},
+		domain.AgentAssetBundle{CapabilityPackage: &version, CapabilityFiles: files}, InvocationOptions{}, "docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "/workspace/.agentflow/capability/" + version.PackageID + "/opencode"
+	if len(compiled.PluginPaths) != 1 || compiled.PluginPaths[0] != want {
+		t.Fatalf("docker plugin path = %v, want %s", compiled.PluginPaths, want)
+	}
+}
