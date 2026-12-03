@@ -388,3 +388,137 @@ Asset evolution adds optional manual DDL and a separately applied product-templa
 Run `python3 scripts/test-install.py -v` for installer regression tests covering sudo selection, direct Docker access, unattended permission failures, repeated installation, image mode and access URLs. With a locally built platform image, `LOOPFORGE_INSTALL_TEST_IMAGE=your-image bash scripts/test-install-live.sh` verifies real root and UID 65534 installations, non-loopback HTTP access, first-account creation and repeated installation in isolated Compose projects on random ports. This live test requires a Linux root test runner to drop privileges; it removes its own containers and volumes afterwards. To also exercise real sudo inside a disposable UID 1000 installer container, build `scripts/testdata/install-sudo.Dockerfile` with `--build-arg LOOPFORGE_TEST_BASE=your-image`, then pass that test image as `LOOPFORGE_INSTALL_SUDO_TEST_IMAGE`. The production installer itself does not require root.
 
 From the repository root, run `bash scripts/test-container.sh` after installing `e2e/` dependencies and Chromium. It builds the production image, creates an isolated Compose project and database on ports 8093/33317, provisions test accounts, explicitly applies the observability baseline and public catalog, checks bundled CLIs and cross-platform runner/gate binaries, and runs the public browser suite. Its containers and volumes are removed afterwards. Override `LOOPFORGE_CONTAINER_TEST_PORT` and `LOOPFORGE_CONTAINER_MYSQL_PORT` when those ports are in use. Model calls are disabled for this clean-install check.
+
+## Preset releases: import, upgrade and rollback
+
+> **NOTE**: This section describes the contract that PR09-15 will implement.
+> The current codebase (baseline main e6565cb) has no `-preset-action` CLI flag,
+> no `POST /api/preset-deliveries` endpoints, and no preset release tables in the
+> database. Until PR09-15 is merged and deployed, the live scenario is
+> intentionally skipped (`AGENTFLOW_E2E_PRESET_READY=1` gates it).
+
+### `-preset-action` status and import
+
+The platform binary (`go run ./cmd/agentflow` or the installed `agentflow` binary)
+receives the following flag after PR09-15:
+
+```
+agentflow -preset-action status           # reports the current preset release state
+agentflow -preset-action import \
+  -preset-release <file>                  # imports a new preset release
+```
+
+- `status` outputs the active release `id`, `enabled` flag, and the SHA256 of
+  the installed spec files. This can be run dry‑run before any import to confirm
+  the instance is in a known state.
+- `import -preset-release <file>` upgrades the platform to a new preset release.
+  The file is a JSON or tarball that contains the new spec definitions,
+  capability packages, and migration DDL (files 052/053/054). The import
+  procedure first records the current git state of user copies (`git status`,
+  `git diff`), then executes the migration SQL, and finally updates the
+  `preset_releases` table with the new release hash. After a successful
+  import, `agentflow -preset-action status` reflects the new release.
+
+### Upgrade drill (dry‑run first)
+
+Run:
+
+```bash
+PRESET_RELEASE_FILE=/path/to/new-release.json \
+PRESET_RELEASE_ID=v2.0.0 \
+PRESET_INSTANCE_DIR=/path/to/checkout \
+PRESET_DB_QUERY_CMD="docker compose exec -T mysql sh -c 'MYSQL_PWD=\"$MYSQL_PASSWORD\" mysql -u loopforge loopforge'" \
+  DRY_RUN=1 bash scripts/preset-upgrade-drill.sh
+```
+
+**Dry‑run actions (printed only):**
+
+1. `git status --porcelain -- "<user‑copy‑path>"` – saves the current git diff
+   of user copies.
+2. `git diff -- "<user‑copy‑path>" | sha256sum` – records the diff hash before
+   import.
+3. SQL query `SELECT release_id, spec_hash, enabled FROM preset_releases WHERE
+   release_id='${PRESET_RELEASE_ID}';` – the current DB row is printed for
+   operator review.
+4. The script reports the planned `agentflow -preset-action import …` command
+   **without executing it**.
+5. After the dry run, the operator must verify that no user‑copy files changed
+   and that the DB row is unchanged.
+
+**Apply mode (`--apply`):**
+
+Same steps as above, but the `agentflow -preset-action import …` command and
+the SQL query are actually executed. A `mysqldump` backup is taken
+(optional, via `PRESET_DB_DUMP=<path>`) before the import. After import, the
+script re‑runs `git diff … | sha256sum` and asserts the hash is unchanged,
+thereby proving the import did not corrupt user copies. The DB query is again
+run and asserts the new release row exists with the expected hash.
+
+### Rollback drill (dry‑run first)
+
+Run:
+
+```bash
+PRESET_RELEASE_ID=v2.0.0 \
+PRESET_INSTANCE_DIR=/path/to/checkout \
+PRESET_DB_QUERY_CMD="docker compose exec -T mysql sh -c 'MYSQL_PWD=\"$MYSQL_PASSWORD\" mysql -u loopforge loopforge'" \
+  DRY_RUN=1 bash scripts/preset-rollback-drill.sh
+```
+
+**Dry‑run actions (printed only):**
+
+1. SQL commands to disable the entry without deleting the spec:
+
+   ```sql
+   UPDATE preset_releases SET entry_enabled = 0 WHERE release_id = '${PRESET_RELEASE_ID}';
+   SELECT release_id, entry_enabled FROM preset_releases WHERE release_id = '${PRESET_RELEASE_ID}';
+   ```
+
+2. Print the verification steps: check `git diff` of user copies is unchanged,
+   verify the evidence directory still contains the expected files, and verify
+   that the spec table row count is still `> 0`.
+3. Print that the script does **not** run `DELETE` or `DROP` against any
+   schema; the only mutation is `UPDATE … SET entry_enabled = 0`.
+
+**Apply mode (`--apply`):**
+
+Same steps as dry‑run, but the `UPDATE` SQL is executed, and afterwards the
+script re‑verifies: git diff hash, evidence dir existence, and spec row count.
+The script exits non‑zero if any of those checks fail, signaling an aborted
+rollback that must be manually recovered from.
+
+### Migrations 052 / 053 / 054
+
+The following migration files were introduced by PR09-15 and are **not** present
+on this worktree (baseline main e6565cb). They should be applied from the target
+release checkout; they are documented here for awareness:
+
+| Migration | Purpose | DDL nature |
+|----------|---------|------------|
+| `052_preset_release_tables.sql` | Creates `preset_releases`, `preset_confirmations`, `preset_revision_history` tables. | Additive (CREATE TABLE, indexes). Gorm AutoMigrate can create these if missing; however the initial schema is best applied via the migration file to guarantee the exact column set and defaults. |
+| `053_user_copies_and_hash.sql` | Adds `release_id`, `spec_hash`, `entry_enabled` columns to the `user_copies` and `preset_confirmations` tables, and populates them for existing releases. | Column additions (ALTER TABLE … ADD COLUMN). Safe to re‑run with AutoMigrate, but data back‑fill requires the migration script. |
+| `054_risk_gate_and_evidence.sql` | Creates `risk_gates`, `evidence_log`, `rollback_audit` tables and adds a `gate` column to `preset_releases`. | Additive CREATE TABLE + column add. Same AutoMigrate note as above. |
+
+> **Never replay these migrations blindly on a production checkout without**
+> first backing up the database and confirming the exact SQL intent. The
+> migration files from the target release supersede any hand‑edited SQL.
+
+### Manual merge gate
+
+After a preset release has been imported and a delivery run reaches the human
+approval stage, the run status is `waiting_approval` (or equivalent). No
+code‑merge is performed automatically. The operator must:
+
+1. Review the delivery evidence (generated spec hash, risk‑gate decisions,
+   user copies diff).
+2. Either **approve** (POST `/api/preset-deliveries/:id/approve`) or **reject**
+   (POST `/api/preset-deliveries/:id/reject`).
+3. On approval the run proceeds to `delivered`; on rejection the run is
+   terminated and the preset release stays unchanged.
+4. The rollback gate (if needed) is exercised separately via the scripts
+   above; it never auto‑merges and never deletes the spec or user copies.
+
+> **Until PR09-15 lands**, the live API (`/api/preset-deliveries/*`) and the
+> `-preset-action` binary are unavailable; the unit fixtures and dry‑run
+> scripts constitute the only evidence.
+
